@@ -233,3 +233,36 @@ export function mrState(mrNo: string | null, received: number, qty: number): key
   if (!mrNo) return "none";
   return received <= 0 ? "waiting" : received < qty ? "partial" : "full";
 }
+
+// ---------------------------------------------------------------- filter, cari & urut daftar /apd (kit list)
+// Kolom yang dicari loader (ditampilkan di popover ⓘ kotak cari): HARUS sama dengan yang benar-benar dicari di lib/apd.ts.
+export const REQUEST_SEARCH_FIELDS = ["Nomor", "Nama karyawan", "Jabatan", "No MR", "Penjelasan"] as const;
+export const STOCK_SEARCH_FIELDS = ["Kode barang", "Nama barang", "Jenis APD", "Merek", "Ukuran"] as const;
+export const MOVE_SEARCH_FIELDS = ["Penerima", "No ref", "PIC", "Catatan", "Kode barang", "Nama barang"] as const;
+export const HOLDING_SEARCH_FIELDS = ["Nama", "NIK", "Jabatan"] as const;
+export const TYPE_SEARCH_FIELDS = ["Jenis APD", "Spesifikasi", "Keterangan"] as const;
+export const ITEM_SEARCH_FIELDS = ["Kode", "Nama", "Merek", "Ukuran"] as const;
+
+export const REQUEST_SORTS = ["dibuat", "nomor", "karyawan", "site", "tanggal", "os"] as const;
+export const STOCK_SORTS = ["bawaan", "kode", "barang", "stok", "os", "terakhir"] as const;
+export const MOVE_SORTS = ["tanggal", "qty", "jenis"] as const;
+export const HOLDING_SORTS = ["site", "nama", "jabatan", "mendesak"] as const;
+export const TYPE_SORTS = ["bawaan", "nama", "periodik", "peringatan"] as const;
+export const ITEM_SORTS = ["kode", "nama", "jenis", "min"] as const;
+
+export const STOCK_FILTERS = ["semua", "kosong", "minimum", "os", "tersedia"] as const;
+export const STOCK_FILTER_LABELS: Record<(typeof STOCK_FILTERS)[number], string> = {
+  semua: "Semua",
+  kosong: "Kosong / minus",
+  minimum: "Di bawah minimum",
+  os: "Ada outstanding",
+  tersedia: "Tersedia",
+};
+export const SOURCES = ["app", "import"] as const;
+export const SOURCE_LABELS: Record<(typeof SOURCES)[number], string> = { app: "Dicatat di app", import: "Data lama Excel" };
+export const VOID_FILTERS = ["aktif", "batal"] as const;
+export const VOID_LABELS: Record<(typeof VOID_FILTERS)[number], string> = { aktif: "Berlaku", batal: "Dibatalkan" };
+export const ACTIVE_FILTERS = ["aktif", "nonaktif"] as const;
+export const ACTIVE_LABELS: Record<(typeof ACTIVE_FILTERS)[number], string> = { aktif: "Aktif", nonaktif: "Nonaktif" };
+export const TRACKED_FILTERS = ["ya", "tidak"] as const;
+export const TRACKED_LABELS: Record<(typeof TRACKED_FILTERS)[number], string> = { ya: "Dilacak", tidak: "Tidak dilacak" };

@@ -23,11 +23,13 @@ type ListContextValue = {
 
 const ListContext = createContext<ListContextValue | null>(null);
 
-export function ListProvider({ children }: { children: ReactNode }) {
+/** `keep`: param yang selalu dipertahankan saat Reset filter (mis. `tab` di halaman bertab). */
+export function ListProvider({ children, keep: alwaysKeep }: { children: ReactNode; keep?: string[] }) {
   const router = useRouter();
   const pathname = usePathname();
   const sp = useSearchParams();
   const [isPending, startTransition] = useTransition();
+  const keepKey = alwaysKeep?.join(",") ?? ""; // string: referensi array baru tiap render tidak memicu ulang
 
   const setParams = useCallback<ListContextValue["setParams"]>(
     (changes, opts) => {
@@ -43,14 +45,14 @@ export function ListProvider({ children }: { children: ReactNode }) {
   const resetFilters = useCallback<ListContextValue["resetFilters"]>(
     (keep = ["baris", "urut"]) => {
       const next = new URLSearchParams();
-      keep.forEach((k) => {
+      [...keepKey.split(",").filter(Boolean), ...keep].forEach((k) => {
         const v = sp.get(k);
         if (v) next.set(k, v);
       });
       const qs = next.toString();
       startTransition(() => router.replace(qs ? `${pathname}?${qs}` : pathname, { scroll: false }));
     },
-    [pathname, router, sp],
+    [pathname, router, sp, keepKey],
   );
 
   const value = useMemo(

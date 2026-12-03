@@ -1,15 +1,93 @@
 // Monitoring APD: loader SATU sumber untuk /apd (tab), /apd/pengajuan, detail, APD saya, Beranda.
 // Baca = RLS + RPC invoker (apd_summary, apd_stock_overview, apd_holdings). Spesifikasi docs/spec/fase-6-apd.md.
 import "server-only";
-import { REQUEST_STATUS_FILTERS, HOLDING_FILTERS, MOVE_FILTERS } from "@/lib/apd-rules";
+import type { FilterChip } from "@/components/list/filter-panel";
+import {
+  ACTIVE_FILTERS,
+  ACTIVE_LABELS,
+  FULFILLMENT,
+  HOLDING_FILTERS,
+  HOLDING_SORTS,
+  HOLDING_STATE,
+  ITEM_SORTS,
+  MOVE_KIND,
+  MOVE_KINDS,
+  MOVE_SORTS,
+  MR_STATE,
+  mrState,
+  REASON_LABELS,
+  REASONS,
+  REQUEST_FILTER_LABELS,
+  REQUEST_SORTS,
+  REQUEST_STATUS_FILTERS,
+  SIZE_KIND_LABELS,
+  SIZE_KINDS,
+  SOURCE_LABELS,
+  SOURCES,
+  STOCK_FILTER_LABELS,
+  STOCK_FILTERS,
+  STOCK_SORTS,
+  TRACKED_FILTERS,
+  TRACKED_LABELS,
+  TYPE_SORTS,
+  VOID_FILTERS,
+  VOID_LABELS,
+} from "@/lib/apd-rules";
 import { BUCKET_LAMPIRAN } from "@/lib/app-config";
 import type { ApprovalStepView } from "@/lib/approval-types";
 import { getPeople } from "@/lib/people";
-import { enumParam, textParam, type SearchParams } from "@/lib/search-params";
+import { formatRange } from "@/lib/format";
+import { dateParam, enumParam, listParam, pageParam, pageSizeParam, sortParam, textParam, type SearchParams } from "@/lib/search-params";
 import type { SiteChoice } from "@/lib/site-types";
 import type { ServerClient } from "@/lib/supabase/server";
+import { escapeLike, orIlikeFilter } from "@/lib/utils";
+import { ilikeValue, matchesSearch, parseSearch } from "@/lib/search-query";
 
-const like = (q: string) => `%${q.replace(/[%_,()]/g, "")}%`;
+
+// ---------------------------------------------------------------- kit daftar (cari, urut, halaman) untuk tab /apd
+type Sort<K extends string> = { key: K; dir: "asc" | "desc"; isDefault: boolean };
+export type Paged<T> = { rows: T[]; total: number; page: number; size: number };
+
+/** Potong satu halaman; halaman di luar jangkauan dijepit ke halaman terakhir. */
+export function pageOf<T>(all: T[], page: number, size: number): Paged<T> {
+  const last = Math.max(1, Math.ceil(all.length / size));
+  const p = Math.min(page, last);
+  return { rows: all.slice((p - 1) * size, p * size), total: all.length, page: p, size };
+}
+/** Urut stabil; null/kosong selalu di bawah (naik maupun turun). */
+export function sortBy<T>(rows: T[], get: (r: T) => string | number | null | undefined, dir: "asc" | "desc"): T[] {
+  const m = dir === "asc" ? 1 : -1;
+  return rows
+    .map((r, i) => ({ r, i, v: get(r) }))
+    .sort((a, b) => {
+      const an = a.v == null || a.v === "";
+      const bn = b.v == null || b.v === "";
+      if (an || bn) return an === bn ? a.i - b.i : an ? 1 : -1;
+      const c = typeof a.v === "number" && typeof b.v === "number" ? a.v - b.v : String(a.v).localeCompare(String(b.v), "id", { numeric: true });
+      return c ? c * m : a.i - b.i;
+    })
+    .map((x) => x.r);
+}
+/** Cari di memori dengan aturan yang sama dengan kotak cari (kata, "frasa", -kecualikan). */
+export function matchesTerms(haystack: (string | null | undefined)[], q: string): boolean {
+  return matchesSearch(haystack, parseSearch(q));
+}
+const labelsOf = <T extends string>(vals: readonly T[], labels: Record<string, string | { label: string }>) =>
+  vals.map((v) => {
+    const l = labels[v];
+    return typeof l === "string" ? l : (l?.label ?? v);
+  }).join(", ");
+const uuidParam = (sp: SearchParams, k: string) => {
+  const v = textParam(sp, k);
+  return /^[0-9a-f-]{36}$/.test(v) ? v : null;
+};
+/** `.in()` dengan daftar id panjang dipecah supaya URL PostgREST tidak terlalu panjang. */
+async function inChunks<T>(ids: string[], run: (chunk: string[]) => PromiseLike<{ data: T[] | null }>, size = 150): Promise<T[]> {
+  const parts: string[][] = [];
+  for (let i = 0; i < ids.length; i += size) parts.push(ids.slice(i, i + size));
+  const res = await Promise.all(parts.map((c) => run(c)));
+  return res.flatMap((r) => r.data ?? []);
+}
 
 // ---------------------------------------------------------------- ringkasan
 export type ApdSummary = {
@@ -86,6 +164,92 @@ export async function listApdItems(supabase: ServerClient): Promise<ApdItem[]> {
   return (data ?? []).map((i) => ({ id: i.id, code: i.code, name: i.name, typeId: i.type_id, brand: i.brand, size: i.size, uom: i.uom, minStock: i.min_stock, isActive: i.is_active }));
 }
 
+// Tab Matrix APD & Barang: data master kecil, disaring/diurut/dipotong di server.
+export type TypeParams = {
+  q: string;
+  tracked: (typeof TRACKED_FILTERS)[number][];
+  sizeKinds: (typeof SIZE_KINDS)[number][];
+  active: (typeof ACTIVE_FILTERS)[number][];
+  sort: Sort<(typeof TYPE_SORTS)[number]>;
+  page: number;
+  size: number;
+};
+export function parseTypeParams(sp: SearchParams): TypeParams {
+  return {
+    q: textParam(sp, "q"),
+    tracked: listParam(sp, "lacak", TRACKED_FILTERS),
+    sizeKinds: listParam(sp, "ukuran", SIZE_KINDS),
+    active: listParam(sp, "aktif", ACTIVE_FILTERS),
+    sort: sortParam(sp, TYPE_SORTS, { key: "bawaan", dir: "asc" }),
+    page: pageParam(sp),
+    size: pageSizeParam(sp),
+  };
+}
+export function pageTypes(all: ApdType[], p: TypeParams): Paged<ApdType> {
+  let rows = all.filter(
+    (t) =>
+      (!p.tracked.length || p.tracked.includes(t.tracked ? "ya" : "tidak")) &&
+      (!p.sizeKinds.length || (p.sizeKinds as string[]).includes(t.sizeKind)) &&
+      (!p.active.length || p.active.includes(t.isActive ? "aktif" : "nonaktif")) &&
+      matchesTerms([t.name, t.spec, t.note, t.intervalLabel], p.q),
+  );
+  if (!p.sort.isDefault) {
+    const get: Record<(typeof TYPE_SORTS)[number], (t: ApdType) => string | number | null> = {
+      bawaan: () => null,
+      nama: (t) => t.name,
+      periodik: (t) => t.intervalDays,
+      peringatan: (t) => (t.tracked ? t.warnDays : null),
+    };
+    rows = sortBy(rows, get[p.sort.key], p.sort.dir);
+  }
+  return pageOf(rows, p.page, p.size);
+}
+export function typeChips(p: TypeParams): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (p.tracked.length) chips.push({ key: "lacak", label: "Jatuh tempo", value: labelsOf(p.tracked, TRACKED_LABELS), params: ["lacak"] });
+  if (p.sizeKinds.length) chips.push({ key: "ukuran", label: "Ukuran", value: labelsOf(p.sizeKinds, SIZE_KIND_LABELS), params: ["ukuran"] });
+  if (p.active.length) chips.push({ key: "aktif", label: "Status", value: labelsOf(p.active, ACTIVE_LABELS), params: ["aktif"] });
+  return chips;
+}
+
+export type ItemRow = ApdItem & { typeName: string };
+export type ItemParams = { q: string; types: string[]; active: (typeof ACTIVE_FILTERS)[number][]; sort: Sort<(typeof ITEM_SORTS)[number]>; page: number; size: number };
+export function parseItemParams(sp: SearchParams, types: string[]): ItemParams {
+  return {
+    q: textParam(sp, "q"),
+    types: listParam(sp, "jenis", types),
+    active: listParam(sp, "aktif", ACTIVE_FILTERS),
+    sort: sortParam(sp, ITEM_SORTS, { key: "kode", dir: "asc" }),
+    page: pageParam(sp),
+    size: pageSizeParam(sp),
+  };
+}
+export function pageItems(items: ApdItem[], types: ApdType[], p: ItemParams): Paged<ItemRow> {
+  const tn = new Map(types.map((t) => [t.id, t.name]));
+  let rows: ItemRow[] = items
+    .map((i) => ({ ...i, typeName: tn.get(i.typeId) ?? "-" }))
+    .filter(
+      (i) =>
+        (!p.types.length || p.types.includes(i.typeId)) &&
+        (!p.active.length || p.active.includes(i.isActive ? "aktif" : "nonaktif")) &&
+        matchesTerms([i.code, i.name, i.brand, i.size], p.q),
+    );
+  const get: Record<(typeof ITEM_SORTS)[number], (i: ItemRow) => string | number | null> = {
+    kode: (i) => i.code,
+    nama: (i) => i.name,
+    jenis: (i) => i.typeName,
+    min: (i) => i.minStock,
+  };
+  rows = sortBy(rows, get[p.sort.key], p.sort.dir);
+  return pageOf(rows, p.page, p.size);
+}
+export function itemChips(p: ItemParams, typeNames: Map<string, string>): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (p.types.length) chips.push({ key: "jenis", label: "Jenis APD", value: p.types.map((t) => typeNames.get(t) ?? t).join(", "), params: ["jenis"] });
+  if (p.active.length) chips.push({ key: "aktif", label: "Status", value: labelsOf(p.active, ACTIVE_LABELS), params: ["aktif"] });
+  return chips;
+}
+
 /** Semua lokasi (nama gudang / site tujuan; bisa di luar scope pemilih site). */
 export async function getLocationNames(supabase: ServerClient): Promise<Map<string, string>> {
   const { data } = await supabase.schema("public").from("locations").select("id, name");
@@ -97,6 +261,7 @@ export type StockRow = {
   itemId: string;
   code: string;
   name: string;
+  typeId: string;
   typeName: string;
   brand: string | null;
   size: string | null;
@@ -119,6 +284,7 @@ export async function listStock(supabase: ServerClient, warehouse: string | null
     itemId: r.item_id,
     code: r.code,
     name: r.name,
+    typeId: r.type_id,
     typeName: r.type_name,
     brand: r.brand,
     size: r.size,
@@ -134,6 +300,59 @@ export async function listStock(supabase: ServerClient, warehouse: string | null
     outstanding: r.outstanding,
     lastMoveOn: r.last_move_on,
   }));
+}
+
+export type StockParams = {
+  warehouse: string | null;
+  status: (typeof STOCK_FILTERS)[number];
+  types: string[];
+  q: string;
+  sort: Sort<(typeof STOCK_SORTS)[number]>;
+  page: number;
+  size: number;
+};
+export function parseStockParams(sp: SearchParams, allowed: { warehouses: string[]; types: string[] }): StockParams {
+  const wh = textParam(sp, "gudang");
+  return {
+    warehouse: allowed.warehouses.includes(wh) ? wh : null,
+    status: enumParam(sp, "status", STOCK_FILTERS, "semua"),
+    types: listParam(sp, "jenis", allowed.types),
+    q: textParam(sp, "q"),
+    sort: sortParam(sp, STOCK_SORTS, { key: "bawaan", dir: "asc" }),
+    page: pageParam(sp),
+    size: pageSizeParam(sp),
+  };
+}
+const stockState = (r: StockRow) => (r.stock <= 0 ? "kosong" : r.minStock > 0 && r.stock < r.minStock ? "minimum" : "tersedia");
+/** Tab Stok: RPC apd_stock_overview (satu sumber) → filter, cari, urut, halaman di server. */
+export async function pageStock(supabase: ServerClient, p: StockParams): Promise<Paged<StockRow>> {
+  const all = await listStock(supabase, p.warehouse);
+  let rows = all.filter(
+    (r) =>
+      (p.status === "semua" ||
+        (p.status === "kosong" ? r.isActive && r.stock <= 0 : p.status === "minimum" ? r.minStock > 0 && r.stock < r.minStock : p.status === "os" ? r.outstanding > 0 : stockState(r) === "tersedia")) &&
+      (!p.types.length || p.types.includes(r.typeId)) &&
+      matchesTerms([r.code, r.name, r.typeName, r.brand, r.size], p.q),
+  );
+  if (!p.sort.isDefault) {
+    const get: Record<(typeof STOCK_SORTS)[number], (r: StockRow) => string | number | null> = {
+      bawaan: () => null,
+      kode: (r) => r.code,
+      barang: (r) => r.name,
+      stok: (r) => r.stock,
+      os: (r) => r.outstanding,
+      terakhir: (r) => r.lastMoveOn,
+    };
+    rows = sortBy(rows, get[p.sort.key], p.sort.dir);
+  }
+  return pageOf(rows, p.page, p.size);
+}
+export function stockChips(p: StockParams, names: { warehouses: Map<string, string>; types: Map<string, string> }): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (p.warehouse) chips.push({ key: "gudang", label: "Gudang", value: names.warehouses.get(p.warehouse) ?? "-", params: ["gudang"] });
+  if (p.status !== "semua") chips.push({ key: "status", label: "Status", value: STOCK_FILTER_LABELS[p.status], params: ["status"] });
+  if (p.types.length) chips.push({ key: "jenis", label: "Jenis APD", value: p.types.map((t) => names.types.get(t) ?? t).join(", "), params: ["jenis"] });
+  return chips;
 }
 
 export type Warehouse = { id: string; name: string; companyCode: string; locationId: string | null; locationName: string | null; isActive: boolean };
@@ -161,13 +380,43 @@ export async function getStockByWarehouse(supabase: ServerClient): Promise<Recor
 }
 
 // ---------------------------------------------------------------- mutasi
-export type MoveParams = { kind: (typeof MOVE_FILTERS)[number]; q: string; item: string | null; warehouse: string | null };
+/** Filter dasar mutasi (juga dipakai detail pengajuan lewat `ids`). */
+export type MoveFilter = {
+  kinds?: (typeof MOVE_KINDS)[number][];
+  q?: string;
+  item?: string | null;
+  warehouse?: string | null;
+  dari?: string | null;
+  sampai?: string | null;
+  sources?: (typeof SOURCES)[number][];
+  void?: (typeof VOID_FILTERS)[number] | null;
+  ids?: string[];
+};
+export type MoveParams = Required<Omit<MoveFilter, "ids">> & { sort: Sort<(typeof MOVE_SORTS)[number]>; page: number; size: number };
 export function parseMoveParams(sp: SearchParams): MoveParams {
-  const uuidOr = (k: string) => {
-    const v = textParam(sp, k);
-    return /^[0-9a-f-]{36}$/.test(v) ? v : null;
+  return {
+    kinds: listParam(sp, "jenis", MOVE_KINDS),
+    q: textParam(sp, "q"),
+    item: uuidParam(sp, "barang"),
+    warehouse: uuidParam(sp, "gudang"),
+    dari: dateParam(sp, "dari"),
+    sampai: dateParam(sp, "sampai"),
+    sources: listParam(sp, "sumber", SOURCES),
+    void: enumParam(sp, "batal", VOID_FILTERS),
+    sort: sortParam(sp, MOVE_SORTS, { key: "tanggal", dir: "desc" }),
+    page: pageParam(sp),
+    size: pageSizeParam(sp),
   };
-  return { kind: enumParam(sp, "jenis", MOVE_FILTERS, "semua"), q: textParam(sp, "q"), item: uuidOr("barang"), warehouse: uuidOr("gudang") };
+}
+export function moveChips(p: MoveParams, names: { items: Map<string, string>; warehouses: Map<string, string> }): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (p.kinds.length) chips.push({ key: "jenis", label: "Jenis", value: labelsOf(p.kinds, MOVE_KIND), params: ["jenis"] });
+  if (p.item) chips.push({ key: "barang", label: "Barang", value: names.items.get(p.item) ?? "-", params: ["barang"] });
+  if (p.warehouse) chips.push({ key: "gudang", label: "Gudang", value: names.warehouses.get(p.warehouse) ?? "-", params: ["gudang"] });
+  if (p.dari || p.sampai) chips.push({ key: "tanggal", label: "Tanggal", value: formatRange(p.dari, p.sampai), params: ["dari", "sampai"] });
+  if (p.sources.length) chips.push({ key: "sumber", label: "Sumber", value: labelsOf(p.sources, SOURCE_LABELS), params: ["sumber"] });
+  if (p.void) chips.push({ key: "batal", label: "Status", value: VOID_LABELS[p.void], params: ["batal"] });
+  return chips;
 }
 export type MoveRow = {
   id: string;
@@ -191,23 +440,72 @@ export type MoveRow = {
   voidedAt: string | null;
   voidReason: string | null;
 };
-export async function listMoves(supabase: ServerClient, p: MoveParams, site: SiteChoice, limit = 500): Promise<MoveRow[]> {
-  let q = supabase
-    .from("apd_stock_moves")
-    .select("id, kind, moved_on, item_id, qty, ref_no, pic, location_id, warehouse_id, dest_location_id, recipient_name, employee_id, request_line_id, note, source, voided_at, void_reason, item:apd_items!inner(code, name, uom), warehouse:apd_warehouses!inner(name)");
-  if (p.kind !== "semua") q = q.eq("kind", p.kind);
-  if (p.item) q = q.eq("item_id", p.item);
-  if (p.warehouse) q = q.eq("warehouse_id", p.warehouse);
-  if (site) q = q.or(`location_id.eq.${site},dest_location_id.eq.${site}`);
-  if (p.q) q = q.or(`recipient_name.ilike.${like(p.q)},ref_no.ilike.${like(p.q)},pic.ilike.${like(p.q)}`);
-  const [{ data, error }, names] = await Promise.all([q.order("moved_on", { ascending: false }).order("created_at", { ascending: false }).limit(limit), getLocationNames(supabase)]);
-  if (error) throw error;
-  const lineIds = [...new Set((data ?? []).map((m) => m.request_line_id).filter((x): x is string => !!x))];
-  const { data: lines } = lineIds.length
-    ? await supabase.from("apd_request_lines").select("id, request:apd_requests!inner(id, code)").in("id", lineIds)
-    : { data: [] as { id: string; request: { id: string; code: string } }[] };
-  const reqOf = new Map((lines ?? []).map((l) => [l.id, l.request as { id: string; code: string }]));
-  return (data ?? []).map((m) => {
+const MOVE_SELECT =
+  "id, kind, moved_on, item_id, qty, ref_no, pic, location_id, warehouse_id, dest_location_id, recipient_name, employee_id, request_line_id, note, source, voided_at, void_reason, created_at, item:apd_items!inner(code, name, uom), warehouse:apd_warehouses!inner(name)";
+const MOVE_SORT_COLUMN: Record<(typeof MOVE_SORTS)[number], string> = { tanggal: "moved_on", qty: "qty", jenis: "kind" };
+
+/**
+ * Kueri dasar mutasi + filter. Kata kunci juga mencari kode/nama barang (lewat id barang yang cocok, kueri kecil
+ * ke apd_items). Mengembalikan pembuat kueri (bukan builder langsung: builder Supabase thenable, ter-await di async).
+ */
+const MOVE_TEXT_COLS = ["recipient_name", "ref_no", "pic", "note"];
+async function movesQuery(supabase: ServerClient, p: MoveFilter, site: SiteChoice) {
+  const s = parseSearch(p.q ?? "");
+  const itemIds = async (t: string) => ((await supabase.from("apd_items").select("id").or(orIlikeFilter(["code", "name"], t)).limit(300)).data ?? []).map((i) => i.id);
+  const [incIds, excIds] = await Promise.all([Promise.all(s.include.map(itemIds)), Promise.all(s.exclude.map(itemIds))]);
+  return (count: boolean) => {
+    let q = supabase.from("apd_stock_moves").select(MOVE_SELECT, count ? { count: "exact" } : undefined);
+    if (p.kinds?.length) q = q.in("kind", p.kinds);
+    if (p.item) q = q.eq("item_id", p.item);
+    if (p.warehouse) q = q.eq("warehouse_id", p.warehouse);
+    if (p.dari) q = q.gte("moved_on", p.dari);
+    if (p.sampai) q = q.lte("moved_on", p.sampai);
+    if (p.sources?.length) q = q.in("source", p.sources);
+    if (p.void === "aktif") q = q.is("voided_at", null);
+    if (p.void === "batal") q = q.not("voided_at", "is", null);
+    if (p.ids) q = q.in("id", p.ids.length ? p.ids : ["00000000-0000-0000-0000-000000000000"]);
+    if (site) q = q.or(`location_id.eq.${site},dest_location_id.eq.${site}`);
+    // tiap kata = satu or(...) (antar kata AND): cocok di salah satu kolom teks ATAU barangnya cocok
+    s.include.forEach((t, i) => {
+      const ids = incIds[i];
+      q = q.or(`${orIlikeFilter(MOVE_TEXT_COLS, t)}${ids.length ? `,item_id.in.(${ids.join(",")})` : ""}`);
+    });
+    // kecualikan: tidak ada di kolom mana pun (null dihitung "tidak mengandung") dan barangnya tidak cocok
+    s.exclude.forEach((t, i) => {
+      for (const c of MOVE_TEXT_COLS) q = q.or(`${c}.is.null,${c}.not.ilike.${ilikeValue(t)}`);
+      if (excIds[i].length) q = q.not("item_id", "in", `(${excIds[i].join(",")})`);
+    });
+    return q;
+  };
+}
+
+type MoveDbRow = {
+  id: string;
+  kind: string;
+  moved_on: string;
+  item_id: string;
+  qty: number;
+  ref_no: string | null;
+  pic: string | null;
+  dest_location_id: string | null;
+  recipient_name: string | null;
+  employee_id: string | null;
+  request_line_id: string | null;
+  note: string | null;
+  source: string;
+  voided_at: string | null;
+  void_reason: string | null;
+  item: unknown;
+  warehouse: unknown;
+};
+async function hydrateMoves(supabase: ServerClient, data: MoveDbRow[]): Promise<MoveRow[]> {
+  const lineIds = [...new Set(data.map((m) => m.request_line_id).filter((x): x is string => !!x))];
+  const [lines, names] = await Promise.all([
+    inChunks(lineIds, (c) => supabase.from("apd_request_lines").select("id, request:apd_requests!inner(id, code)").in("id", c)),
+    getLocationNames(supabase),
+  ]);
+  const reqOf = new Map(lines.map((l) => [l.id, l.request as { id: string; code: string }]));
+  return data.map((m) => {
     const item = m.item as { code: string; name: string; uom: string };
     const r = m.request_line_id ? reqOf.get(m.request_line_id) : undefined;
     return {
@@ -235,10 +533,59 @@ export async function listMoves(supabase: ServerClient, p: MoveParams, site: Sit
   });
 }
 
+/** Daftar mutasi tanpa halaman (terbaru dulu), mis. riwayat pengiriman di detail pengajuan. */
+export async function listMoves(supabase: ServerClient, p: MoveFilter, site: SiteChoice, limit = 500): Promise<MoveRow[]> {
+  const build = await movesQuery(supabase, p, site);
+  const { data, error } = await build(false).order("moved_on", { ascending: false }).order("created_at", { ascending: false }).limit(limit);
+  if (error) throw error;
+  return hydrateMoves(supabase, (data ?? []) as MoveDbRow[]);
+}
+
+/** Tab In / Out: halaman dari DB (range + count), urut dari whitelist. */
+export async function pageMoves(supabase: ServerClient, p: MoveParams, site: SiteChoice): Promise<Paged<MoveRow>> {
+  const build = await movesQuery(supabase, p, site);
+  const run = (page: number) => {
+    const from = (page - 1) * p.size;
+    return build(true)
+      .order(MOVE_SORT_COLUMN[p.sort.key], { ascending: p.sort.dir === "asc" })
+      .order("moved_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .order("id")
+      .range(from, from + p.size - 1);
+  };
+  let page = p.page;
+  let res = await run(page);
+  // halaman di luar jangkauan (filter berubah dari tab lain / URL lama) → halaman terakhir
+  if (res.error?.code === "PGRST103") {
+    const head = await build(true).limit(1);
+    page = Math.max(1, Math.ceil((head.count ?? 0) / p.size));
+    res = await run(page);
+  }
+  if (res.error) throw res.error;
+  return { rows: await hydrateMoves(supabase, (res.data ?? []) as MoveDbRow[]), total: res.count ?? 0, page, size: p.size };
+}
+
 // ---------------------------------------------------------------- jatuh tempo per karyawan
 export type HoldingParams = { state: (typeof HOLDING_FILTERS)[number]; q: string };
-export function parseHoldingParams(sp: SearchParams): HoldingParams {
-  return { state: enumParam(sp, "status", HOLDING_FILTERS, "semua"), q: textParam(sp, "q") };
+/** Tab APD Karyawan (matriks): + jenis (kode jenis = grup kolom), jabatan, urut, halaman per karyawan. */
+export type HoldingListParams = HoldingParams & { types: string[]; jobs: string[]; sort: Sort<(typeof HOLDING_SORTS)[number]>; page: number; size: number };
+export function parseHoldingParams(sp: SearchParams): HoldingListParams {
+  return {
+    state: enumParam(sp, "status", HOLDING_FILTERS, "semua"),
+    q: textParam(sp, "q"),
+    types: listParam(sp, "jenis"),
+    jobs: listParam(sp, "jabatan"),
+    sort: sortParam(sp, HOLDING_SORTS, { key: "site", dir: "asc" }),
+    page: pageParam(sp),
+    size: pageSizeParam(sp),
+  };
+}
+export function holdingChips(p: HoldingListParams, typeNames: Map<string, string>): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (p.state !== "semua") chips.push({ key: "status", label: "Status", value: HOLDING_STATE[p.state].label, params: ["status"] });
+  if (p.types.length) chips.push({ key: "jenis", label: "Jenis APD", value: p.types.map((t) => typeNames.get(t) ?? t).join(", "), params: ["jenis"] });
+  if (p.jobs.length) chips.push({ key: "jabatan", label: "Jabatan", value: p.jobs.join(", "), params: ["jabatan"] });
+  return chips;
 }
 export type HoldingRow = {
   employeeId: string;
@@ -290,16 +637,74 @@ const mapHolding = (h: {
 export async function listHoldings(supabase: ServerClient, site: SiteChoice, p: HoldingParams): Promise<HoldingRow[]> {
   const { data, error } = await supabase.rpc("apd_holdings", { p_location: site ?? undefined });
   if (error) throw error;
-  const needle = p.q.toLowerCase();
   return (data ?? [])
     .map(mapHolding)
-    .filter((h) => (p.state === "semua" || h.state === p.state) && (!needle || `${h.employeeName} ${h.employeeCode} ${h.jobTitle}`.toLowerCase().includes(needle)));
+    .filter((h) => (p.state === "semua" || h.state === p.state) && matchesTerms([h.employeeName, h.employeeCode, h.jobTitle], p.q));
 }
 
 // ---------------------------------------------------------------- pengajuan
-export type RequestParams = { status: (typeof REQUEST_STATUS_FILTERS)[number]; q: string };
-export function parseRequestParams(sp: SearchParams): RequestParams {
-  return { status: enumParam(sp, "status", REQUEST_STATUS_FILTERS, "semua"), q: textParam(sp, "q") };
+/** Filter yang dijalankan di DB (juga dipakai APD saya). */
+export type RequestParams = {
+  status: (typeof REQUEST_STATUS_FILTERS)[number];
+  q: string;
+  reasons?: (typeof REASONS)[number][];
+  sources?: (typeof SOURCES)[number][];
+  /** rentang tanggal diajukan (requested_on) */
+  dari?: string | null;
+  sampai?: string | null;
+};
+const FULFILLMENTS = ["none", "partial", "full"] as const;
+const MR_STATES = ["none", "waiting", "partial", "full"] as const;
+/** Tab Pengajuan: + pemenuhan & status MR (turunan, disaring setelah kemajuan dihitung), urut, halaman. */
+export type RequestListParams = Required<RequestParams> & {
+  fulfillment: (typeof FULFILLMENTS)[number][];
+  mr: (typeof MR_STATES)[number][];
+  sort: Sort<(typeof REQUEST_SORTS)[number]>;
+  page: number;
+  size: number;
+};
+export function parseRequestParams(sp: SearchParams): RequestListParams {
+  return {
+    status: enumParam(sp, "status", REQUEST_STATUS_FILTERS, "semua"),
+    q: textParam(sp, "q"),
+    reasons: listParam(sp, "alasan", REASONS),
+    sources: listParam(sp, "sumber", SOURCES),
+    dari: dateParam(sp, "dari"),
+    sampai: dateParam(sp, "sampai"),
+    fulfillment: listParam(sp, "pemenuhan", FULFILLMENTS),
+    mr: listParam(sp, "mr", MR_STATES),
+    sort: sortParam(sp, REQUEST_SORTS, { key: "dibuat", dir: "desc" }),
+    page: pageParam(sp),
+    size: pageSizeParam(sp),
+  };
+}
+export function requestChips(p: RequestListParams): FilterChip[] {
+  const chips: FilterChip[] = [];
+  if (p.status !== "semua") chips.push({ key: "status", label: "Status", value: REQUEST_FILTER_LABELS[p.status], params: ["status"] });
+  if (p.reasons.length) chips.push({ key: "alasan", label: "Alasan", value: labelsOf(p.reasons, REASON_LABELS), params: ["alasan"] });
+  if (p.fulfillment.length) chips.push({ key: "pemenuhan", label: "Pemenuhan", value: labelsOf(p.fulfillment, FULFILLMENT), params: ["pemenuhan"] });
+  if (p.mr.length) chips.push({ key: "mr", label: "Status MR", value: labelsOf(p.mr, MR_STATE), params: ["mr"] });
+  if (p.sources.length) chips.push({ key: "sumber", label: "Sumber", value: labelsOf(p.sources, SOURCE_LABELS), params: ["sumber"] });
+  if (p.dari || p.sampai) chips.push({ key: "tanggal", label: "Tanggal diajukan", value: formatRange(p.dari, p.sampai), params: ["dari", "sampai"] });
+  return chips;
+}
+/** Pemenuhan & MR hanya bermakna untuk pengajuan disetujui; urut + halaman di server. */
+export function pageRequests(all: RequestRow[], p: RequestListParams): Paged<RequestRow> {
+  let rows = all.filter(
+    (r) =>
+      (!p.fulfillment.length || (r.status === "approved" && (p.fulfillment as string[]).includes(r.fulfillment))) &&
+      (!p.mr.length || (r.status === "approved" && (p.mr as string[]).includes(mrState(r.mrNo, r.received, r.qtyTotal)))),
+  );
+  const get: Record<(typeof REQUEST_SORTS)[number], (r: RequestRow) => string | number | null> = {
+    dibuat: (r) => r.createdAt,
+    nomor: (r) => r.code,
+    karyawan: (r) => r.recipient,
+    site: (r) => r.site,
+    tanggal: (r) => r.requestedOn,
+    os: (r) => (r.status === "approved" ? r.outstanding : null),
+  };
+  rows = sortBy(rows, get[p.sort.key], p.sort.dir);
+  return pageOf(rows, p.page, p.size);
 }
 export type RequestRow = {
   id: string;
@@ -331,18 +736,25 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
   if (mine) q = q.or([`created_by.eq.${mine.userId}`, ...(mine.employeeIds.length ? [`employee_id.in.(${mine.employeeIds.join(",")})`] : [])].join(","));
   if (p.status === "terbuka") q = q.eq("status", "approved");
   else if (p.status !== "semua") q = q.eq("status", p.status);
-  if (p.q) q = q.ilike("search_text", like(p.q.toLowerCase()));
+  // search_text = lower(kode, nama, jabatan, no MR, penjelasan), index trigram (24_apd.sql)
+  const sq = parseSearch(p.q);
+  for (const t of sq.include) q = q.ilike("search_text", `%${escapeLike(t)}%`);
+  for (const t of sq.exclude) q = q.not("search_text", "ilike", `%${escapeLike(t)}%`);
+  if (p.reasons?.length) q = q.in("reason", p.reasons);
+  if (p.sources?.length) q = q.in("source", p.sources);
+  if (p.dari) q = q.gte("requested_on", p.dari);
+  if (p.sampai) q = q.lte("requested_on", p.sampai);
   const [{ data, error }, names] = await Promise.all([q.order("created_at", { ascending: false }).limit(limit), getLocationNames(supabase)]);
   if (error) throw error;
   const ids = (data ?? []).map((r) => r.id);
-  const [{ data: prog }, { data: lineCounts }] = await Promise.all([
-    ids.length ? supabase.from("apd_request_progress").select("*").in("request_id", ids) : Promise.resolve({ data: [] }),
-    ids.length ? supabase.from("apd_request_line_progress").select("request_id, received").in("request_id", ids) : Promise.resolve({ data: [] as { request_id: string; received: number }[] }),
+  const [prog, lineCounts] = await Promise.all([
+    inChunks(ids, (c) => supabase.from("apd_request_progress").select("*").in("request_id", c)),
+    inChunks(ids, (c) => supabase.from("apd_request_line_progress").select("request_id, received").in("request_id", c)),
   ]);
-  const pm = new Map((prog ?? []).map((x) => [x.request_id, x]));
+  const pm = new Map(prog.map((x) => [x.request_id, x]));
   const lc = new Map<string, number>();
   const rc = new Map<string, number>();
-  (lineCounts ?? []).forEach((l) => {
+  lineCounts.forEach((l) => {
     lc.set(l.request_id!, (lc.get(l.request_id!) ?? 0) + 1);
     rc.set(l.request_id!, (rc.get(l.request_id!) ?? 0) + (l.received ?? 0));
   });
@@ -448,7 +860,7 @@ export async function getRequestDetail(supabase: ServerClient, id: string, userI
   const lineIds = (lines ?? []).map((l) => l.id);
   const { data: mv } = lineIds.length ? await supabase.from("apd_stock_moves").select("id").in("request_line_id", lineIds) : { data: [] as { id: string }[] };
   const mvIds = new Set((mv ?? []).map((m) => m.id));
-  const moves = mvIds.size ? (await listMoves(supabase, { kind: "semua", q: "", item: null, warehouse: null }, null, 1000)).filter((m) => mvIds.has(m.id)) : [];
+  const moves = mvIds.size ? await listMoves(supabase, { ids: [...mvIds] }, null, 1000) : [];
   const rows = approvals.data ?? [];
   const people = await getPeople(supabase, [r.created_by, ...rows.map((a) => a.approver_id)]);
   const steps: ApprovalStepView[] = rows.map((a) => {

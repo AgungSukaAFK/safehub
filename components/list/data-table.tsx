@@ -36,7 +36,8 @@ function nextSort(id: string, current: string, defaultDir: SortDirection): strin
   return null; // kembali ke urutan bawaan
 }
 
-function SortButton({ id, label, defaultDir, alignRight }: { id: string; label: string; defaultDir: SortDirection; alignRight?: boolean }) {
+/** Tombol urut header (juga dipakai tabel khusus seperti matriks, di dalam ListProvider). */
+export function SortButton({ id, label, defaultDir, alignRight }: { id: string; label: string; defaultDir: SortDirection; alignRight?: boolean }) {
   const { get, setParams } = useList();
   const current = get("urut");
   const [key, dir] = current.split(".");
@@ -166,6 +167,7 @@ export function DataTable<Row>({
   emptyAction,
   className = "min-w-[720px]",
   reorderable = true,
+  rowClassName,
 }: {
   /** Kunci unik tabel (urutan kolom disimpan per tabel per perangkat) */
   tableKey: string;
@@ -188,6 +190,8 @@ export function DataTable<Row>({
   emptyAction?: ReactNode;
   className?: string;
   reorderable?: boolean;
+  /** Kelas tambahan per baris (mis. baris dibatalkan/nonaktif diredupkan) */
+  rowClassName?: (row: Row) => string | undefined;
 }) {
   const { isPending, resetFilters } = useList();
   const router = useRouter();
@@ -313,7 +317,7 @@ export function DataTable<Row>({
                     return (
                       <TableRow
                         key={rowKey(row)}
-                        className={cn(clickable && "cursor-pointer transition-colors hover:bg-muted/50")}
+                        className={cn(clickable && "cursor-pointer transition-colors hover:bg-muted/50", rowClassName?.(row))}
                         onClick={(e) => {
                           // klik di link/tombol/menu di dalam baris tidak memicu klik baris
                           if ((e.target as HTMLElement).closest("a,button,input,label,[role=menuitem],[data-no-row-click]")) return;

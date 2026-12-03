@@ -373,6 +373,12 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
 - **UI**: `/apd` (tab `ringkasan/pengajuan/stok/mutasi/karyawan/periodik/barang`; label tampil: mutasi = "In / Out", karyawan = "APD Karyawan" (matriks per karyawan ala sheet Populasi Manpower: grup UK·QTY·Supply·Duedate·Days Left·Expired/MR/On Time per jenis), periodik = "Matrix APD", kunci URL tetap; Ringkasan mendahulukan daftar karyawan lewat / segera jatuh tempo, staf K3; Karyawan dialihkan ke `/apd/saya`), `/apd/pengajuan` (redirect; + `baru`,
   `[id]`, `[id]/ubah`), `/apd/saya`. Lib: `lib/apd-rules.ts` (label, zod; aman client), `lib/apd.ts` (loader). Pengiriman untuk pengajuan =
   tombol Kirim per baris (`MoveSheet` dengan `lineId`). Cetak Berita Acara = `PrintableDocument` + CCTV `export.print`.
+- **Daftar di tab `/apd`** (2026-12-03): semua tab kecuali Ringkasan memakai kit list lewat `ApdListShell` (`app/(app)/apd/apd-tables.tsx`,
+  `ListProvider keep={["tab"]}` supaya Reset tidak keluar tab) + loader `parse*/page*/…Chips` di `lib/apd.ts`. In / Out dipaginasi di DB
+  (`pageMoves`, range + count); tab lain dari satu RPC/tabel master lalu disaring/diurut/dipotong di server (`pageOf`, `sortBy`). APD Karyawan
+  tetap matriks (halaman per karyawan, header `SortButton`). Pencarian lanjutan = `lib/search-query.ts` (`parseSearch`: kata, `"frasa"`,
+  `-kecualikan`), dipakai filter DB DAN penyorot `Hl` (`components/list/search-highlight.tsx`); `ListSearchInput advanced hotkey` (bantuan
+  sintaks di ⓘ, tombol `/`). Daftar field di ⓘ (`*_SEARCH_FIELDS` di apd-rules) HARUS sama dengan kolom yang dicari loader.
 - **Data Excel** (U4, diubah 2026-11-26): lewat app, BUKAN psql (lourdes-db melarang tulis data manual di produksi). `/apd/impor`
   (pengelola APD): workbook dibaca server `lib/apd-excel.ts` (`parseApdWorkbook`: master, SO 1 Okt 2026, IN, OUT, MTR MR → pengajuan
   `approved` data lama; aturan bersih P10) → admin memetakan tiap kode site ke lokasi (dropdown nama persis `public.locations`; lokasi baru

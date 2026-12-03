@@ -426,9 +426,9 @@ try {
 
     // ---- Monitoring APD (fase 6): stok, jatuh tempo, pengajuan, APD saya
     await loginPage(page, BASE, USER("scm"));
-    await visit(page, "/apd?tab=stok", 2500);
+    await visit(page, "/apd?tab=stok&q=KS-01-03", 2500);
     const as = await page.text();
-    check("apd: stok per barang (KS-01-03) + quick action IN/OUT/Ajukan + in/out lain", as.includes("Stok per Barang") && as.includes("KS-01-03") && as.includes("IN Barang") && as.includes("OUT Barang") && as.includes("Ajukan APD") && as.includes("In / Out lain"), as.slice(0, 160));
+    check("apd: stok per barang (cari KS-01-03 ke loader) + quick action IN/OUT/Ajukan + in/out lain", as.includes("Stok per Barang") && as.includes("KS-01-03") && as.includes("IN Barang") && as.includes("OUT Barang") && as.includes("Ajukan APD") && as.includes("In / Out lain"), as.slice(0, 160));
     await visit(page, "/apd?tab=pengajuan", 2500);
     const ap = await page.text();
     check("apd: tab Pengajuan di monitoring + aksi Lengkapi MR / Kirim", ap.includes("Pengajuan APD") && /Lengkapi MR|Ubah MR/.test(ap) && ap.includes("Kirim"), ap.slice(0, 160));

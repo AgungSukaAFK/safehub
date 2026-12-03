@@ -8,7 +8,7 @@ export const APP_ID = "safehub";
 export const APP_HOST = "safehub";
 export const APP_NAME = "Safe Hub";
 export const APP_SHORT_NAME = "SAFE HUB";
-export const APP_DESCRIPTION = "Safe Hub, app Lourdes.";
+export const APP_DESCRIPTION = "Aplikasi manajemen K3 (HSE) Lourdes untuk GMI dan GIS: kejadian, inspeksi, temuan PICA, kompetensi, dan laporan K3 dalam satu sistem.";
 export const APP_URL = `https://${APP_HOST}.lourdes.cloud`;
 
 /** Bucket storage (backend-guide §13) */

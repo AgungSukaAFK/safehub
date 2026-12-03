@@ -13,9 +13,11 @@ import "./landing.css";
 
 const archivo = Archivo({ subsets: ["latin"], axes: ["wdth"], variable: "--font-landing", display: "swap" });
 
-const TITLE = `${APP_NAME}: Aplikasi Manajemen K3, Inspeksi & PICA`;
+const TITLE = `${APP_NAME} (SafeHub) Lourdes: Aplikasi Manajemen K3 GMI & GIS`;
 const DESCRIPTION =
-  "Aplikasi manajemen K3 (HSE) untuk lapor kejadian, inspeksi, observasi KTA/TTA, temuan PICA, kompetensi, MCU, kontraktor, dan laporan K3 dalam satu sistem.";
+  "SafeHub Lourdes adalah aplikasi manajemen K3 (HSE) untuk PT Garuda Mart Indonesia (GMI) dan PT Global Inti Sejati (GIS): lapor kejadian, inspeksi, observasi KTA/TTA, temuan PICA, kompetensi, MCU, kontraktor, dan laporan K3.";
+/** Ejaan lain yang diketik orang di mesin pencari (nama merek). */
+const ALT_NAMES = ["SafeHub", "Safe Hub Lourdes", "SafeHub Lourdes", "SafeHub GMI", "SafeHub GIS"];
 const URL_PATH = "/selamat-datang";
 
 // Satu-satunya halaman yang boleh diindeks (layout akar = noindex). Gambar berbagi: opengraph-image.png.
@@ -24,6 +26,9 @@ export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: URL_PATH },
+  keywords: ["SafeHub", "Safe Hub", "SafeHub Lourdes", "SafeHub GMI", "aplikasi K3", "HSE", "Garuda Mart Indonesia", "Global Inti Sejati"],
+  // Kode verifikasi Google Search Console (opsional; dibaca saat build karena halaman statis)
+  verification: process.env.GOOGLE_SITE_VERIFICATION ? { google: process.env.GOOGLE_SITE_VERIFICATION } : undefined,
   robots: { index: true, follow: true, googleBot: { index: true, follow: true, "max-image-preview": "large", "max-snippet": -1 } },
   openGraph: { type: "website", locale: "id_ID", siteName: APP_NAME, url: URL_PATH, title: TITLE, description: DESCRIPTION },
   twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
@@ -32,13 +37,16 @@ export const metadata: Metadata = {
 const JSON_LD = {
   "@context": "https://schema.org",
   "@graph": [
-    { "@type": "Organization", "@id": `${APP_URL}/#org`, name: "Lourdes Auto Parts", logo: `${APP_URL}/lourdes-logo.webp` },
-    { "@type": "WebSite", "@id": `${APP_URL}/#site`, name: APP_NAME, url: `${APP_URL}/`, inLanguage: "id", publisher: { "@id": `${APP_URL}/#org` } },
-    { "@type": "WebPage", "@id": `${APP_URL}${URL_PATH}`, url: `${APP_URL}${URL_PATH}`, name: TITLE, description: DESCRIPTION, inLanguage: "id", isPartOf: { "@id": `${APP_URL}/#site` }, about: { "@id": `${APP_URL}/#app` } },
+    { "@type": "Organization", "@id": `${APP_URL}/#org`, name: "Lourdes Auto Parts", alternateName: "Lourdes", logo: `${APP_URL}/lourdes-logo.webp` },
+    { "@type": "Organization", "@id": `${APP_URL}/#gmi`, name: "PT Garuda Mart Indonesia", alternateName: "GMI", logo: `${APP_URL}/gmi-logo.webp` },
+    { "@type": "Organization", "@id": `${APP_URL}/#gis`, name: "PT Global Inti Sejati", alternateName: "GIS", logo: `${APP_URL}/gis-logo.webp` },
+    { "@type": "WebSite", "@id": `${APP_URL}/#site`, name: APP_NAME, alternateName: ALT_NAMES, url: `${APP_URL}/`, inLanguage: "id", publisher: { "@id": `${APP_URL}/#org` } },
+    { "@type": "WebPage", "@id": `${APP_URL}${URL_PATH}`, url: `${APP_URL}${URL_PATH}`, name: TITLE, description: DESCRIPTION, inLanguage: "id", isPartOf: { "@id": `${APP_URL}/#site` }, about: { "@id": `${APP_URL}/#app` }, mentions: [{ "@id": `${APP_URL}/#gmi` }, { "@id": `${APP_URL}/#gis` }] },
     {
       "@type": "WebApplication",
       "@id": `${APP_URL}/#app`,
       name: APP_NAME,
+      alternateName: ALT_NAMES,
       url: `${APP_URL}${URL_PATH}`,
       description: DESCRIPTION,
       applicationCategory: "BusinessApplication",
@@ -71,7 +79,7 @@ function LoginLink() {
 export default function LandingPage() {
   return (
     <div className={`lp ${archivo.variable}`}>
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\u003c") }} />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(JSON_LD).replace(/</g, "\\u003c") }} />
       <a href="#isi" className="lp-skip">
         Langsung ke isi
       </a>
@@ -104,7 +112,7 @@ export default function LandingPage() {
                 <span>Berangkat kerja.</span> <span>Pulang selamat.</span>
               </h1>
               <p>
-                {APP_NAME} adalah aplikasi manajemen K3 yang menyatukan kejadian, temuan, inspeksi, kompetensi, dan laporan K3 setiap site, dari laporan pertama sampai tindakan terakhir ditutup.
+                {APP_NAME} (SafeHub) Lourdes adalah aplikasi manajemen K3 untuk GMI dan GIS yang menyatukan kejadian, temuan, inspeksi, kompetensi, dan laporan K3 setiap site, dari laporan pertama sampai tindakan terakhir ditutup.
               </p>
               <div className="lp-actions">
                 <LoginLink />
@@ -207,7 +215,9 @@ export default function LandingPage() {
             <Image src="/gmi-landscape-stroke.webp" alt="PT. Garuda Mart Indonesia" width={1098} height={148} sizes="220px" />
             <Image src="/gis-landscape.webp" alt="PT. Global Inti Sejati" width={1080} height={261} sizes="180px" />
           </div>
-          <p>© Lourdes Auto Parts · {APP_NAME}</p>
+          <p>
+            © Lourdes Auto Parts · {APP_NAME} (SafeHub), aplikasi K3 untuk PT Garuda Mart Indonesia (GMI) dan PT Global Inti Sejati (GIS)
+          </p>
         </div>
       </footer>
     </div>

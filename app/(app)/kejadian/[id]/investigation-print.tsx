@@ -24,6 +24,8 @@ import {
   victimStatus,
   type CauseKey,
 } from "@/lib/kejadian-rules";
+import { LourdesMark } from "@/components/print/print-brand";
+import { PrintPortal } from "@/components/print/print-portal";
 import { printWithFileName } from "@/lib/print";
 import { cn } from "@/lib/utils";
 import { logIncidentPrintAction } from "../actions";
@@ -105,7 +107,10 @@ function Sheet({ company, page, total, children, last, printedBy }: { company: C
           ))}
         </tbody>
       </table>
-      {last && printedBy && <p className="mt-[2px] text-right text-[7px] text-neutral-500">Dicetak dari Safe Hub oleh {printedBy}</p>}
+      <div className="mt-[3px] flex items-center justify-between gap-[8px] text-[7.5px] text-neutral-500">
+        <span>{last && printedBy ? `Dicetak dari Safe Hub oleh ${printedBy}` : ""}</span>
+        <LourdesMark size="sm" className="opacity-80" />
+      </div>
     </section>
   );
 }
@@ -163,6 +168,7 @@ export function InvestigationPrint({
   const otherOf = (list: string[] | undefined, std: readonly string[]) => (list ?? []).filter((x) => !std.some((s) => s.toLowerCase() === x.toLowerCase()));
 
   return (
+    <PrintPortal>
     <div id={PRINT_ROOT} className="printable-document print-only bg-white font-sans text-black">
       {/* ---------------- halaman 1 ---------------- */}
       <Sheet company={company} page={1} total={total}>
@@ -396,6 +402,7 @@ export function InvestigationPrint({
         </Sheet>
       )}
     </div>
+    </PrintPortal>
   );
 }
 

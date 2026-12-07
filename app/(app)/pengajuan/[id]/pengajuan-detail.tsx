@@ -35,6 +35,7 @@ import { StepChain, type StepChainItem } from "@/components/detail/step-chain";
 import { FileDropzone } from "@/components/form/file-dropzone";
 import { Content } from "@/components/list/content";
 import { PageHeader } from "@/components/page-header";
+import { PrintMeta } from "@/components/print/print-brand";
 import { PrintableDocument, type PrintColumn, type PrintMode } from "@/components/print/printable-document";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -474,32 +475,25 @@ export function PengajuanDetailView({
         code={doc.code ?? "DRAFT"}
         date={formatDate(doc.createdAt)}
         meta={
-          <div className="grid grid-cols-2 gap-x-[16px] gap-y-[2px] text-[11px]">
-            <p>
-              <span className="inline-block w-[90px]">Judul</span>: <b>{doc.title}</b>
-            </p>
-            <p>
-              <span className="inline-block w-[90px]">Pemohon</span>: {doc.requester?.name ?? "-"}
-            </p>
-            <p>
-              <span className="inline-block w-[90px]">Departemen</span>: {doc.departmentName ?? "-"}
-            </p>
-            <p>
-              <span className="inline-block w-[90px]">Dibutuhkan</span>: {doc.neededDate ? formatDate(doc.neededDate) : "-"}
-            </p>
-            {doc.description && (
-              <p className="col-span-2 whitespace-pre-wrap">
-                <span className="inline-block w-[90px]">Keterangan</span>: {doc.description}
-              </p>
-            )}
-          </div>
+          <PrintMeta
+            labelWidth={90}
+            items={[
+              { label: "Judul", value: doc.title },
+              { label: "Pemohon", value: doc.requester?.name },
+              { label: "Departemen", value: doc.departmentName },
+              { label: "Dibutuhkan", value: doc.neededDate ? formatDate(doc.neededDate) : null },
+              ...(doc.description ? [{ label: "Keterangan", value: doc.description, wide: true }] : []),
+            ]}
+          />
         }
         columns={PRINT_COLUMNS}
         rows={doc.items}
         summary={
-          <div className="flex justify-end text-[12px]">
-            <span className="mr-[16px]">Total</span>
-            <b>{formatRupiah(doc.total)}</b>
+          <div className="flex justify-end">
+            <p className="flex items-baseline gap-[16px] border-y-[1.5px] border-black px-[6px] py-[3px] text-[12px]">
+              <span>Total</span>
+              <b className="tabular-nums">{formatRupiah(doc.total)}</b>
+            </p>
           </div>
         }
         signatures={[

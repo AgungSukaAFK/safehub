@@ -24,10 +24,21 @@ import { completenessSummary, REPORT_FIELD_LABELS, REPORT_STATUS, type ReportSec
 import { useOnline } from "@/lib/offline/use-online";
 import { toast } from "@/lib/toast";
 import { MONTHS_LONG } from "@/lib/tsp-rules";
+import type { Company } from "@/lib/company-types";
 import { cn } from "@/lib/utils";
+import { LaporanPrint } from "./laporan-print";
 import { cancelReportAction, decideReportAction, logReportPrintAction, saveNarrativesAction, startCorrectionAction, submitReportAction } from "../actions";
 
-type Props = { doc: ReportDetail; userId: string; canEdit: boolean; incidentCategories: Record<string, string>; inspectionTypes: Record<string, string> };
+type Props = {
+  doc: ReportDetail;
+  userId: string;
+  canEdit: boolean;
+  incidentCategories: Record<string, string>;
+  inspectionTypes: Record<string, string>;
+  company: Company | null;
+  siteName: string;
+  printedBy: string;
+};
 
 function expectOk(res: { status: string; message?: string }) {
   if (res.status !== "ok") {
@@ -37,7 +48,7 @@ function expectOk(res: { status: string; message?: string }) {
   toast.success(res.message ?? "Berhasil");
 }
 
-export function LaporanView({ doc, userId, canEdit, incidentCategories, inspectionTypes }: Props) {
+export function LaporanView({ doc, userId, canEdit, incidentCategories, inspectionTypes, company, siteName, printedBy }: Props) {
   const router = useRouter();
   const online = useOnline();
   const [narr, setNarr] = useState<Record<string, string>>(doc.narratives);
@@ -440,6 +451,7 @@ export function LaporanView({ doc, userId, canEdit, incidentCategories, inspecti
           </Content>
         </aside>
       </div>
+      <LaporanPrint doc={doc} company={company} siteName={siteName} printedBy={printedBy} incidentCategories={incidentCategories} inspectionTypes={inspectionTypes} />
     </>
   );
 }

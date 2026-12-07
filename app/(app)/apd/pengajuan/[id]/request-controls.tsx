@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Check, Printer, Send, Undo2, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
 import { FileDropzone } from "@/components/form/file-dropzone";
+import { PrintMeta } from "@/components/print/print-brand";
 import { PrintableDocument, type PrintColumn, type PrintMode } from "@/components/print/printable-document";
 import { Button } from "@/components/ui/button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
@@ -170,21 +171,25 @@ export function PrintBeritaAcara({ r, company, printedBy }: { r: RequestDetail; 
         code={r.code}
         date={formatDate(r.requestedOn ?? r.createdAt)}
         meta={
-          <div className="grid grid-cols-2 gap-x-[16px] gap-y-[2px] text-[11px]">
-            <p><span className="inline-block w-[110px]">Nama</span>: <b>{r.recipient}</b></p>
-            <p><span className="inline-block w-[110px]">Jabatan</span>: {r.jobTitle ?? "-"}</p>
-            <p><span className="inline-block w-[110px]">Lokasi kerja</span>: {r.site}</p>
-            <p><span className="inline-block w-[110px]">Terakhir dapat APD</span>: {r.lastReceivedOn ? formatDate(r.lastReceivedOn) : "-"}</p>
-            <p><span className="inline-block w-[110px]">Alasan</span>: {REASON_LABELS[r.reason as Reason] ?? r.reason}{r.negligence ? " (kelalaian)" : ""}</p>
-            <p><span className="inline-block w-[110px]">Tgl kehilangan/rusak</span>: {r.incidentOn ? formatDate(r.incidentOn) : "-"}</p>
-            {r.explanation && <p className="col-span-2 whitespace-pre-wrap"><span className="inline-block w-[110px]">Penjelasan</span>: {r.explanation}</p>}
-          </div>
+          <PrintMeta
+            items={[
+              { label: "Nama karyawan", value: r.recipient },
+              { label: "Jabatan", value: r.jobTitle },
+              { label: "Lokasi kerja", value: r.site },
+              { label: "Terakhir dapat APD", value: r.lastReceivedOn ? formatDate(r.lastReceivedOn) : null },
+              { label: "Alasan", value: `${REASON_LABELS[r.reason as Reason] ?? r.reason}${r.negligence ? " (kelalaian)" : ""}` },
+              { label: "Tgl hilang / rusak", value: r.incidentOn ? formatDate(r.incidentOn) : null },
+              { label: "Rencana kirim", value: r.plannedOn ? formatDate(r.plannedOn) : null },
+              { label: "No MR", value: r.mrNo },
+              ...(r.explanation ? [{ label: "Penjelasan", value: r.explanation, wide: true }] : []),
+            ]}
+          />
         }
         columns={PRINT_COLUMNS}
         rows={r.lines}
         summary={
           deduction ? (
-            <p className="text-[10px] leading-snug">
+            <p className="rounded-[3px] border border-neutral-500 px-[8px] py-[5px] text-[10px] leading-snug">
               <b>Pernyataan pemotongan gaji{r.deductionAck ? " (disetujui karyawan)" : " (BELUM disetujui)"}:</b> Dikarenakan kelalaian saya dalam menjaga dan merawat APD Perusahaan yang diberikan
               kepada saya seperti tersebut di atas, maka dengan ini saya bersedia untuk dilakukan pemotongan gaji untuk penggantian APD yang rusak/hilang.
             </p>

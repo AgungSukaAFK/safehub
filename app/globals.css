@@ -380,6 +380,12 @@ html[data-printing] { font-size: 100% !important; }
 .printable-document td {
   overflow-wrap: break-word;
 }
+.printable-document {
+  /* latar kepala tabel / kotak data tetap tercetak */
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+  font-family: var(--font-geist-sans), system-ui, sans-serif;
+}
 
 @media print {
   html {
@@ -417,8 +423,22 @@ html[data-printing] { font-size: 100% !important; }
   [data-sonner-toaster] {
     display: none !important;
   }
+  /* Dokumen cetak dipasang langsung di <body> (PrintPortal): hanya dokumen itu yang tercetak */
+  body:has(> .printable-document.print-only) > :not(.printable-document.print-only) {
+    display: none !important;
+  }
+  body:has(> .printable-document.print-only) {
+    background: #fff !important;
+  }
   .printable-document thead {
     display: table-header-group;
+  }
+  .printable-document tfoot {
+    display: table-footer-group;
+  }
+  /* Laporan Periode: dokumen mengalir (tidak diukur per halaman) → nomor halaman dari @page */
+  .print-flow {
+    page: print-flow;
   }
   tr,
   td,
@@ -428,6 +448,15 @@ html[data-printing] { font-size: 100% !important; }
   @page {
     size: A4;
     margin: 15mm;
+  }
+  @page print-flow {
+    size: A4;
+    margin: 14mm 15mm 16mm;
+    @bottom-right {
+      content: "Halaman " counter(page) " dari " counter(pages);
+      font-size: 8.5px;
+      color: #525252;
+    }
   }
 }
 

@@ -55,6 +55,12 @@ saat tersedia.
 - Excel: `lib/excel.ts` (`buildWorkbook` + sheet Keterangan, `xlsxResponse`, `excelFileName`), HANYA server.
 - Cetak: `PrintableDocument` (render `print-only` di halaman detail, ukuran px, paginasi diukur) +
   `printWithFileName(code)` + `logPrintAction` (CCTV). `?cetak=qr|basah` memicu cetak otomatis.
+  Semua dokumen cetak dipasang lewat `PrintPortal` (`components/print/print-portal.tsx`, langsung di `<body>`): CSS
+  `body:has(> .printable-document.print-only)` menyembunyikan semua isi lain, jadi komponen cetak boleh dipasang di dalam `.no-print`
+  (mis. tombol aksi PageHeader). Kop baku `PrintKop` = logo + identitas company kiri, logo Lourdes (`LourdesMark`, `/lourdes.png`) kanan,
+  garis ganda, judul + kotak nomor/tanggal; `PrintMeta` (data dokumen), `PrintSignatures`, `PrintFooter` (pencetak · logo · halaman).
+  Dokumen panjang yang mengalir (Laporan Periode, `laporan-print.tsx`) memakai tabel thead/tfoot (kop diulang tiap halaman) + kelas
+  `print-flow` (nomor halaman dari `@page print-flow`). Formulir Investigasi tetap replika formulir GMI (hanya ditambah logo Lourdes di kaki).
 - Push: `sendPushForNotifications(notificationIds(rpcResult))` setelah RPC engine (no-op tanpa VAPID env).
 - **Notifikasi**: `NotificationProvider` (di layout `(app)`) = satu-satunya channel realtime global
   (`postgres_changes` INSERT `notifications` milik user) → badge (`refreshBadgesAction`), suara
@@ -436,7 +442,7 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
   turun dan >= max(terkirim, diterima gudang, 1); ringkasan baris = `log_extra.baris`. `apd_request_set_mr` tidak me-reset `mr_set_at` bila nomor sama.
   `apd_item_save`: jenis barang yang sudah dipakai transaksi/pengajuan tidak bisa diganti. APD per karyawan = `/apd/karyawan/[id]` (tautan dari matriks
   & Ringkasan): ukuran (`apd_sizes_save`), riwayat awal tambah/ubah/hapus (`apd_issue_history_save/delete`, log `apd_issue_history_logs` hanya untuk
-  perubahan lewat RPC, entitas Audit Trail `apd_issue_history`), daftar OUT/retur. Serah-terima `db/out/supabase/apd-edit-20261207/` (belum dipasang).
+  perubahan lewat RPC, entitas Audit Trail `apd_issue_history`), daftar OUT/retur. Serah-terima `db/out/supabase/apd-edit-20261207/`, terpasang di lourdes-db `9a6b464` (2026-12-07). `apd_issue_history_logs` belum punya `comment on table` (tambahkan di migration berikutnya).
 - **Belum**: blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), `types/database.ts` untuk 30 diedit
   manual (cocok dengan produksi; jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal). Types dari produksi
   (`lourdes-db/scripts/gen-types.sh safehub`) belum bisa dipakai: 13 error di bagian platform, mis. `public.my_apps()` produksi mengembalikan

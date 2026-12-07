@@ -400,15 +400,20 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
 - **Revisi 2026-12-07** (`db/app/30_apd_revisi.sql`, uji `db/tests/20_apd_revisi.sql`): `apd_requests.planned_on` = tanggal rencana kirim (form: bawaan
   hari ini, tidak boleh sebelum hari ini; wajib saat diajukan; tampil di daftar, detail, dan kolom "Pengajuan / Rencana kirim" matriks APD Karyawan lewat
   `listOpenPlans`). Alasan selain `new_hire` wajib penjelasan >= 10 + minimal 1 foto (`needsEvidence`; foto dipilih di form lalu diunggah ke `apd/<id>/`
-  setelah draf tersimpan). **Stok vs pengajuan** = `lineStock(ctx, req, line)` (lib/apd-rules.ts, SATU rumus untuk form/daftar/detail) dengan
+  setelah draf tersimpan). **Stok vs pengajuan** = `lineStock(ctx, req, line)` (lib/apd-rules.ts, SATU rumus untuk form & detail; daftar Pengajuan sengaja tanpa stok, user membuka detail untuk perbandingan) dengan
   `getStockContext` (lib/apd.ts): barang = barang spesifik, atau semua barang jenis itu (disaring ukuran bila barangnya berukuran); gudang = gudang
   berlokasi = site pengajuan, kalau tidak ada semua gudang; "Dipesan lain" = sisa kirim pengajuan LAIN yang disetujui. Hanya staf K3 (RLS Karyawan
   tidak membuka stok). UI: `app/(app)/apd/pengajuan/stock-compare.tsx`. **NRP opsional**: `employees.code` nullable (APD-NNNN lama dikosongkan),
   label NRP hanya di modul APD (Manpower tetap "NIK"); `employee_save` mempertahankan `department` bila kunci tidak dikirim. Manpower: kolom/field
   Section diganti **Site** (`location_id`), impor Manpower tidak lagi membaca Section.
+- **Produksi (2026-12-07)**: paket `db/out/supabase/apd-susulan-20261207/` (25→30, `20261207120000`–`05`) di lourdes-db `767cac0`. Objek 25–28
+  ternyata sudah ada di DB tanpa riwayat → dicatat `migration repair --status applied` (tidak di-push ulang; isinya belum dibandingkan baris per baris
+  dengan file); 29 + 30 di-push normal. Terverifikasi: `planned_on` ada, `employees.code` nullable (196 null, 0 `APD-NNNN`), interval Matrix APD benar.
 - **Belum**: ekspor Excel stok/mutasi,
   blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), `types/database.ts` untuk 30 diedit
-  manual (jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal).
+  manual (cocok dengan produksi; jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal). Types dari produksi
+  (`lourdes-db/scripts/gen-types.sh safehub`) belum bisa dipakai: 13 error di bagian platform, mis. `public.my_apps()` produksi mengembalikan
+  `app_id` (stub dev & kode app: `id`) → `/no-access` dan pemilih app membaca kolom yang tidak ada.
 
 ## Landing publik (`/selamat-datang`)
 

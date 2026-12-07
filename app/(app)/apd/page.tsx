@@ -12,7 +12,6 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   getApdSummary,
   getStockByWarehouse,
-  getStockContext,
   listOpenPlans,
   holdingChips,
   itemChips,
@@ -54,7 +53,6 @@ import {
   FULFILLMENT,
   HOLDING_SEARCH_FIELDS,
   HOLDING_STATE,
-  lineStock,
   REQUEST_STATUS,
   ITEM_SEARCH_FIELDS,
   MOVE_KIND,
@@ -343,20 +341,13 @@ async function RequestsTab({
   ops: { requests: OpsRequest[]; items: OpsItem[]; warehouses: OpsWarehouse[]; stock: Record<string, number> };
 }) {
   const p = parseRequestParams(sp);
-  const [all, stockCtx] = await Promise.all([listRequests(supabase, p, site, 5000), getStockContext(supabase)]);
+  const all = await listRequests(supabase, p, site, 5000);
   const { rows: paged, total, page, size } = pageRequests(all, p);
-  // stok hanya untuk pengajuan yang masih perlu dipenuhi: belum disetujui (butuh = qty) / disetujui dengan sisa kirim
+  // perbandingan stok ada di detail pengajuan; daftar hanya menandai rencana kirim yang terlewat
   const today = todayWib();
   const rows = paged.map((r) => {
     const open = ["draft", "pending_approval", "rejected"].includes(r.status) || (r.status === "approved" && r.outstanding > 0);
-    return {
-      ...r,
-      planLateDays: open && r.plannedOn ? daysBetween(r.plannedOn, today) : null,
-      items: r.items.map((l) => ({
-        ...l,
-        stock: open ? lineStock(stockCtx, r, { typeId: l.typeId, itemId: l.itemId, size: l.size, need: r.status === "approved" ? l.outstanding : l.qty }) : null,
-      })),
-    };
+    return { ...r, planLateDays: open && r.plannedOn ? daysBetween(r.plannedOn, today) : null };
   });
   const chips = requestChips(p);
   const open = all.filter((r) => r.status === "approved" && r.outstanding > 0).length;

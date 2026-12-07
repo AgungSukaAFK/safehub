@@ -32,7 +32,6 @@ import {
   TYPE_SORTS,
   VOID_FILTERS,
   VOID_LABELS,
-  type LineStock,
   type StockCtx,
 } from "@/lib/apd-rules";
 import { BUCKET_LAMPIRAN } from "@/lib/app-config";
@@ -735,23 +734,8 @@ export type RequestRow = {
   locationId: string;
   /** tanggal rencana kirim (30_apd_revisi) */
   plannedOn: string | null;
-  /** baris APD diminta (urut line_no); `stock` diisi halaman bila perbandingan stok ditampilkan */
-  items: RequestRowLine[];
   /** hari lewat dari rencana kirim (diisi halaman untuk pengajuan yang belum terkirim penuh) */
   planLateDays?: number | null;
-};
-export type RequestRowLine = {
-  id: string;
-  /** line_no (urutan) */
-  no: number;
-  typeId: string;
-  typeName: string;
-  itemId: string | null;
-  itemCode: string | null;
-  size: string | null;
-  qty: number;
-  outstanding: number;
-  stock?: LineStock | null;
 };
 /** `mine`: hanya pengajuan buatan user atau untuk karyawan miliknya (APD saya). */
 export async function listRequests(supabase: ServerClient, p: RequestParams, site: SiteChoice, limit = 300, mine?: { userId: string; employeeIds: string[] }): Promise<RequestRow[]> {
@@ -771,32 +755,16 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
   const [{ data, error }, names] = await Promise.all([q.order("created_at", { ascending: false }).limit(limit), getLocationNames(supabase)]);
   if (error) throw error;
   const ids = (data ?? []).map((r) => r.id);
-  const [prog, lineRows, types, items] = await Promise.all([
+  const [prog, lineRows] = await Promise.all([
     inChunks(ids, (c) => supabase.from("apd_request_progress").select("*").in("request_id", c)),
-    inChunks(ids, (c) => supabase.from("apd_request_line_progress").select("line_id, request_id, line_no, type_id, item_id, size, qty, outstanding, received").in("request_id", c)),
-    listApdTypes(supabase),
-    listApdItems(supabase),
+    inChunks(ids, (c) => supabase.from("apd_request_line_progress").select("request_id, received").in("request_id", c)),
   ]);
   const pm = new Map(prog.map((x) => [x.request_id, x]));
-  const tn = new Map(types.map((t) => [t.id, t.name]));
-  const ic = new Map(items.map((i) => [i.id, i.code]));
+  const lc = new Map<string, number>();
   const rc = new Map<string, number>();
-  const li = new Map<string, RequestRowLine[]>();
   lineRows.forEach((l) => {
+    lc.set(l.request_id!, (lc.get(l.request_id!) ?? 0) + 1);
     rc.set(l.request_id!, (rc.get(l.request_id!) ?? 0) + (l.received ?? 0));
-    const arr = li.get(l.request_id!) ?? [];
-    arr.push({
-      no: l.line_no ?? 0,
-      id: l.line_id!,
-      typeId: l.type_id!,
-      typeName: tn.get(l.type_id!) ?? "-",
-      itemId: l.item_id,
-      itemCode: l.item_id ? (ic.get(l.item_id) ?? null) : null,
-      size: l.size,
-      qty: l.qty ?? 0,
-      outstanding: l.outstanding ?? 0,
-    });
-    li.set(l.request_id!, arr);
   });
   const rows = (data ?? []).map((r) => {
     const g = pm.get(r.id);
@@ -813,7 +781,7 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
       requestedOn: r.requested_on,
       approvedOn: r.approved_on,
       createdAt: r.created_at,
-      lines: li.get(r.id)?.length ?? 0,
+      lines: lc.get(r.id) ?? 0,
       qtyTotal: g?.qty_total ?? 0,
       supplied: g?.supplied_total ?? 0,
       outstanding: g?.outstanding_total ?? 0,
@@ -823,7 +791,6 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
       employeeId: r.employee_id,
       locationId: r.location_id,
       plannedOn: r.planned_on,
-      items: (li.get(r.id) ?? []).sort((a, b) => a.no - b.no),
     };
   });
   return p.status === "terbuka" ? rows.filter((r) => r.outstanding > 0) : rows;

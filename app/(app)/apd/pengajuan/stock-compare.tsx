@@ -1,5 +1,5 @@
-// Perbandingan stok vs APD diminta (revisi 2026-12-07). Tanpa "use client": dipakai form (client), daftar (client),
-// dan detail (server). Angka dari `lineStock()` (lib/apd-rules.ts), satu sumber untuk ketiganya.
+// Perbandingan stok vs APD diminta (revisi 2026-12-07). Tanpa "use client": dipakai form (client) dan detail (server).
+// Angka dari `lineStock()` (lib/apd-rules.ts), satu sumber untuk keduanya. Daftar pengajuan sengaja tanpa stok (lihat detail).
 import { StatusBadge } from "@/components/detail/status-badge";
 import { LINE_STOCK_STATE, type LineStock } from "@/lib/apd-rules";
 import { formatNumber } from "@/lib/format";
@@ -7,18 +7,6 @@ import { cn } from "@/lib/utils";
 
 const tone = (s: LineStock) =>
   s.state === "empty" ? "text-red-700 dark:text-red-400" : s.state === "short" ? "text-amber-700 dark:text-amber-400" : s.state === "ok" ? "text-emerald-700 dark:text-emerald-400" : "text-muted-foreground";
-
-/** Ringkas satu baris (daftar pengajuan): "Stok 12 · sisa 9". */
-export function StockInline({ s }: { s: LineStock }) {
-  if (s.state === "done") return <span className="text-muted-foreground">Terpenuhi</span>;
-  return (
-    <span className={cn("tabular-nums whitespace-nowrap", tone(s))} title={`${s.scope}: stok ${s.stock}, dipesan pengajuan lain ${s.reserved}, butuh ${s.need}`}>
-      Stok <strong className="font-semibold">{formatNumber(s.stock)}</strong>
-      <span className="text-muted-foreground"> · </span>
-      {s.after >= 0 ? `sisa ${formatNumber(s.after)}` : `kurang ${formatNumber(-s.after)}`}
-    </span>
-  );
-}
 
 /** Panel di samping baris form: stok, dipesan pengajuan lain, sisa setelah pengajuan ini, rincian barang gudang. */
 export function StockPanel({ s, className }: { s: LineStock; className?: string }) {

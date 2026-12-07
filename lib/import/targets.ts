@@ -15,9 +15,11 @@ export type ImportColumn = {
 export type ImportTargetId =
   | "employees" | "certificates" | "mcu" | "site_permits"
   | "mnt_units" | "mnt_downtime" | "mnt_ps" | "mnt_backlog" | "mnt_lib" | "mnt_scrap"
-  | "tsp_realizations";
-/** people = HR/HSE/admin; maintenance = Service/Maintenance/HSE/admin (cermin data sistem maintenance, fase 5); tsp = HSE/Pengawas/PJO (realisasi TSP) */
-export type ImportGroup = "people" | "maintenance" | "tsp";
+  | "tsp_realizations"
+  | "apd_items" | "apd_in" | "apd_out" | "apd_return" | "apd_opname" | "apd_sizes";
+/** people = HR/HSE/admin; maintenance = Service/Maintenance/HSE/admin (cermin data sistem maintenance, fase 5); tsp = HSE/Pengawas/PJO (realisasi TSP);
+ *  apd = HSE/HSE Senior/SCM/admin (Monitoring APD; ukuran karyawan juga HR) */
+export type ImportGroup = "people" | "maintenance" | "tsp" | "apd";
 export type ImportMode = "insert" | "upsert";
 
 export type ImportTarget = {
@@ -28,11 +30,30 @@ export type ImportTarget = {
   /** butuh pilihan site tujuan (target lain memakai site karyawan) */
   needsSite: boolean;
   columns: ImportColumn[];
-  /** kunci unik baris di dalam file (deteksi duplikat) */
-  keyOf: (d: Record<string, string>) => string;
+  /** kunci unik baris di dalam file (deteksi duplikat); null = tanpa cek duplikat (mis. transaksi stok) */
+  keyOf: (d: Record<string, string>) => string | null;
   keyLabel: string;
   schema: z.ZodType<Record<string, string>, z.ZodTypeDef, Record<string, string>>;
+  /** mode yang boleh (default keduanya); satu mode = pilihan mode disembunyikan */
+  modes?: ImportMode[];
+  /** butuh pilihan gudang APD bawaan (dipakai bila kolom Gudang kosong) */
+  warehouse?: boolean;
+  /** nama sheet yang dibaca lebih dulu bila ada (file Excel Monitoring APD asli bisa diunggah langsung) */
+  sheetNames?: string[];
+  /** nama sheet data di template (default "Data") */
+  templateSheet?: string;
 };
+
+/** Siapa boleh mengimpor target ini (cermin import_commit di DB; DB tetap penjaga terakhir). */
+export function canImportTarget(a: { isAdmin: boolean; writer: boolean; functions: readonly string[] }, t: ImportTarget): boolean {
+  if (a.isAdmin) return true;
+  if (!a.writer) return false;
+  const has = (...f: string[]) => f.some((x) => a.functions.includes(x));
+  if (t.group === "people") return has("hr", "hse");
+  if (t.group === "maintenance") return has("maintenance", "hse");
+  if (t.group === "tsp") return has("hse", "pengawas", "pjo");
+  return has("hse", "hse_senior", "scm") || (t.id === "apd_sizes" && has("hr"));
+}
 
 // ---------------------------------------------------------------- normalisasi nilai sel
 const clean = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -154,6 +175,259 @@ const intIn = (label: string, min: number, max: number) =>
   });
 
 const strRecord = <T extends z.ZodRawShape>(shape: T) => z.object(shape) as unknown as z.ZodType<Record<string, string>, z.ZodTypeDef, Record<string, string>>;
+
+
+// ---------------------------------------------------------------- Monitoring APD (32_apd_impor_template.sql). Kolom = sheet Excel "Monitoring APD".
+const ITEM_STATUS = { aktif: "active", active: "active", ya: "active", nonaktif: "inactive", "non-aktif": "inactive", "tidak aktif": "inactive", inactive: "inactive" };
+const itemCode = z.string().transform((v, ctx) => {
+  const t = clean(v).toUpperCase();
+  if (!/^[A-Z0-9][A-Z0-9-]{1,29}$/.test(t)) {
+    ctx.addIssue({ code: "custom", message: t ? `Item code "${t}" tidak valid (huruf besar, angka, tanda minus; mis. SS-01-40)` : "Item code wajib diisi" });
+    return z.NEVER;
+  }
+  return t;
+});
+const COL = {
+  gudang: { key: "gudang", label: "Gudang", aliases: ["gudang", "warehouse", "gudang apd"], example: "", hint: "Nama gudang seperti di Master Data. Kosong = gudang yang dipilih di langkah 1" },
+  tanggal: { key: "tanggal", label: "Date", required: true, aliases: ["date", "tanggal", "tgl"], example: "05/10/2026", hint: "Tidak boleh di masa depan" },
+  kode: { key: "kode", label: "Item code", required: true, aliases: ["item code", "kode", "kode barang", "code"], example: "SS-01-40" },
+  namaBarang: { key: "nama_barang", label: "Item name", aliases: ["item name", "nama barang", "nama item"], example: "Krusher Safety Shoes Uk 40", hint: "Hanya informasi; barang dicari lewat Item code" },
+  uom: { key: "uom", label: "UOM", aliases: ["uom", "satuan"], example: "Pasang", hint: "Hanya informasi (satuan mengikuti Master Barang)" },
+  remark: { key: "catatan", label: "Remark", aliases: ["remark", "catatan", "keterangan", "note"], example: "" },
+  karyawan: { key: "karyawan", label: "Karyawan", aliases: ["karyawan", "nama karyawan", "penerima", "nama"], example: "Budi Santoso" },
+  nrp: { key: "nrp", label: "NRP", aliases: ["nrp", "nik", "no karyawan", "nomor karyawan"], example: "", hint: "Opsional. Bila diisi, karyawan dicari lewat NRP" },
+} satisfies Record<string, ImportColumn>;
+const qtyInt = (label: string, min: number) => intIn(label, min, 100_000);
+const moveNote = "Satu baris = satu transaksi. Transaksi identik yang sudah tercatat ditolak (aman bila file yang sama terunggah dua kali).";
+
+const SIZE_TYPES: { code: string; label: string; aliases: string[]; example: string }[] = [
+  { code: "uniform_shirt", label: "Kemeja Safety", aliases: ["kemeja", "kemeja safety", "uk kemeja", "ukuran kemeja"], example: "L" },
+  { code: "uniform_tshirt", label: "Kaos Safety", aliases: ["kaos", "kaos safety", "uk kaos", "ukuran kaos"], example: "L" },
+  { code: "uniform_pants", label: "Celana / Jeans", aliases: ["celana", "jeans", "celana jeans", "uk celana"], example: "32" },
+  { code: "safety_shoes", label: "Safety Shoes", aliases: ["sepatu", "safety shoes", "uk sepatu", "ukuran sepatu"], example: "41" },
+  { code: "safety_helmet", label: "Helm (warna)", aliases: ["helm", "safety helmet", "warna helm"], example: "Kuning" },
+  { code: "safety_glass", label: "Kacamata (warna)", aliases: ["kacamata", "safety glass"], example: "Clear" },
+  { code: "safety_vest", label: "Rompi (warna)", aliases: ["rompi", "vest", "safety vest"], example: "Oranye" },
+];
+
+export const APD_IMPORT_TARGETS: Record<"apd_items" | "apd_in" | "apd_out" | "apd_return" | "apd_opname" | "apd_sizes", ImportTarget> = {
+  apd_items: {
+    id: "apd_items",
+    group: "apd",
+    label: "APD: Master Barang",
+    description: "Kode barang gudang (sheet Master Barang APD). Jenis APD kosong = ditebak dari prefix kode (SS = sepatu, KM = kemeja, KS = kaos, HLM = helm, ...). Mode Perbarui: sel kosong tidak mengubah nilai lama.",
+    needsSite: false,
+    keyLabel: "Item code",
+    keyOf: (d) => d.kode,
+    templateSheet: "Master Barang APD",
+    sheetNames: ["Master Barang APD"],
+    columns: [
+      COL.kode,
+      { key: "nama", label: "Item name", required: true, aliases: ["item name", "nama", "nama barang"], example: "Krusher Safety Shoes Uk 40" },
+      { key: "merek", label: "Brand", aliases: ["brand", "merek", "merk"], example: "Krusher" },
+      { key: "jenis", label: "Jenis APD", aliases: ["jenis", "jenis apd", "item apd", "type"], example: "Safety Shoes", hint: "Nama atau kode jenis di Matrix APD. Kosong = ditebak dari prefix kode" },
+      { key: "ukuran", label: "Ukuran / warna", aliases: ["ukuran", "size", "uk", "warna"], example: "40" },
+      { key: "satuan", label: "UOM", aliases: ["uom", "satuan", "unit"], example: "Pasang", hint: "Kosong = Pcs (barang baru)" },
+      { key: "minimum", label: "Stok minimum", aliases: ["stok minimum", "minimum", "min", "min stock"], example: "2" },
+      { key: "status", label: "Status", aliases: ["status", "aktif"], example: "Aktif", hint: "Aktif atau Nonaktif. Kosong = tidak diubah" },
+    ],
+    schema: strRecord({
+      kode: itemCode,
+      nama: text(2, 120, "Item name"),
+      merek: optText(60, "Brand"),
+      jenis: optText(80, "Jenis APD"),
+      ukuran: optText(20, "Ukuran"),
+      satuan: optText(20, "UOM"),
+      minimum: z.string().transform((v, ctx) => {
+        const t = clean(v);
+        if (t && !(/^\d+$/.test(t) && Number(t) <= 100_000)) {
+          ctx.addIssue({ code: "custom", message: "Stok minimum harus angka 0 sampai 100000" });
+          return z.NEVER;
+        }
+        return t;
+      }),
+      status: z.string().transform((v, ctx) => {
+        const t = clean(v).toLowerCase();
+        if (!t) return "";
+        const hit = ITEM_STATUS[t as keyof typeof ITEM_STATUS];
+        if (!hit) {
+          ctx.addIssue({ code: "custom", message: `Status "${clean(v)}" tidak dikenal. Pilihan: Aktif, Nonaktif` });
+          return z.NEVER;
+        }
+        return hit;
+      }),
+    }),
+  },
+  apd_in: {
+    id: "apd_in",
+    group: "apd",
+    label: "APD: IN (barang masuk gudang)",
+    description: `Penerimaan barang (sheet IN). ${moveNote} Penerimaan untuk MR pengajuan tertentu tetap lewat tombol IN Barang supaya tertaut ke pengajuannya.`,
+    needsSite: false,
+    warehouse: true,
+    modes: ["insert"],
+    keyLabel: "-",
+    keyOf: () => null,
+    templateSheet: "IN",
+    sheetNames: ["IN"],
+    columns: [
+      COL.tanggal,
+      { key: "ref", label: "No PR/MR", aliases: ["no pr/mr", "no mr", "no pr", "nomor mr", "no ref", "pr/mr"], example: "GMI/MR/X/26/HSE/457" },
+      COL.kode,
+      COL.namaBarang,
+      { key: "qty", label: "Qty in", required: true, aliases: ["qty in", "qty", "jumlah"], example: "10" },
+      COL.uom,
+      { key: "pic", label: "PIC", aliases: ["pic", "pic penerimaan", "penerima"], example: "Istiq" },
+      COL.remark,
+      COL.gudang,
+    ],
+    schema: strRecord({
+      tanggal: reqDate("Date"),
+      ref: optText(60, "No PR/MR"),
+      kode: itemCode,
+      nama_barang: optText(200, "Item name"),
+      qty: qtyInt("Qty in", 1),
+      uom: optText(20, "UOM"),
+      pic: optText(120, "PIC"),
+      catatan: optText(500, "Remark"),
+      gudang: optText(100, "Gudang"),
+    }),
+  },
+  apd_out: {
+    id: "apd_out",
+    group: "apd",
+    label: "APD: OUT (kirim ke karyawan / site)",
+    description: `Pengiriman APD (sheet OUT). Karyawan dicari lewat NRP, atau nama + site; yang tidak ditemukan tetap tercatat sebagai nama penerima (tidak masuk APD Karyawan). Stok gudang dicek per baris. ${moveNote}`,
+    needsSite: false,
+    warehouse: true,
+    modes: ["insert"],
+    keyLabel: "-",
+    keyOf: () => null,
+    templateSheet: "OUT",
+    sheetNames: ["OUT"],
+    columns: [
+      COL.tanggal,
+      { key: "ref", label: "No BAST", aliases: ["no bast", "bast", "nomor bast", "no ref"], example: "BAST/APD/X/26/001" },
+      COL.kode,
+      COL.namaBarang,
+      { key: "qty", label: "Qty", required: true, aliases: ["qty", "qty out", "jumlah"], example: "1" },
+      COL.uom,
+      { key: "pic", label: "PIC pengiriman", aliases: ["pic pengiriman", "pic", "pengirim"], example: "Istiq" },
+      { key: "site", label: "Site", aliases: ["site", "site tujuan", "lokasi"], example: "MIFA", hint: "Nama site di Safe Hub atau kode lokasinya (mis. MIFA, MAN). Kosong = site karyawan" },
+      { ...COL.karyawan, required: true },
+      COL.nrp,
+      COL.remark,
+      COL.gudang,
+    ],
+    schema: strRecord({
+      tanggal: reqDate("Date"),
+      ref: optText(60, "No BAST"),
+      kode: itemCode,
+      nama_barang: optText(200, "Item name"),
+      qty: qtyInt("Qty", 1),
+      uom: optText(20, "UOM"),
+      pic: optText(120, "PIC pengiriman"),
+      site: optText(120, "Site"),
+      karyawan: text(2, 120, "Karyawan"),
+      nrp: optText(40, "NRP"),
+      catatan: optText(500, "Remark"),
+      gudang: optText(100, "Gudang"),
+    }),
+  },
+  apd_return: {
+    id: "apd_return",
+    group: "apd",
+    label: "APD: RETUR (kembali ke gudang)",
+    description: `APD yang dikembalikan ke gudang dalam kondisi layak (sheet RETUR). ${moveNote}`,
+    needsSite: false,
+    warehouse: true,
+    modes: ["insert"],
+    keyLabel: "-",
+    keyOf: () => null,
+    templateSheet: "RETUR",
+    sheetNames: ["RETUR"],
+    columns: [
+      COL.tanggal,
+      { key: "ref", label: "No ref", aliases: ["no ref", "no bast", "nomor", "ref"], example: "" },
+      COL.kode,
+      COL.namaBarang,
+      { key: "qty", label: "Qty", required: true, aliases: ["qty", "qty retur", "jumlah"], example: "1" },
+      COL.uom,
+      { key: "pic", label: "PIC", aliases: ["pic", "penerima"], example: "Istiq" },
+      { key: "site", label: "Site", aliases: ["site", "lokasi"], example: "", hint: "Opsional, membantu mencari karyawan" },
+      COL.karyawan,
+      COL.nrp,
+      COL.remark,
+      COL.gudang,
+    ],
+    schema: strRecord({
+      tanggal: reqDate("Date"),
+      ref: optText(60, "No ref"),
+      kode: itemCode,
+      nama_barang: optText(200, "Item name"),
+      qty: qtyInt("Qty", 1),
+      uom: optText(20, "UOM"),
+      pic: optText(120, "PIC"),
+      site: optText(120, "Site"),
+      karyawan: optText(120, "Karyawan"),
+      nrp: optText(40, "NRP"),
+      catatan: optText(500, "Remark"),
+      gudang: optText(100, "Gudang"),
+    }),
+  },
+  apd_opname: {
+    id: "apd_opname",
+    group: "apd",
+    label: "APD: Stock opname",
+    description: "Stok fisik per barang per gudang (mirip sheet Update Stock). Selisih dengan stok sistem dicatat sebagai Penyesuaian (+/−); barang yang belum pernah punya mutasi di gudang itu dicatat sebagai Stok awal. Stok sama = tidak ada perubahan.",
+    needsSite: false,
+    warehouse: true,
+    modes: ["insert"],
+    keyLabel: "Gudang + Item code",
+    keyOf: (d) => `${d.gudang.toLowerCase()}|${d.kode}`,
+    // sheet Update Stock Excel lama tidak memuat nilai STOCK (rumus tanpa hasil tersimpan), jadi tidak dibaca otomatis
+    templateSheet: "Update Stock",
+    columns: [
+      COL.kode,
+      COL.namaBarang,
+      { key: "stok", label: "Stok fisik", required: true, aliases: ["stok fisik", "stock", "stok", "hasil hitung", "qty fisik"], example: "12" },
+      { key: "tanggal", label: "Tanggal opname", aliases: ["tanggal opname", "tanggal", "date", "tgl"], example: "", hint: "Kosong = hari ini" },
+      COL.remark,
+      COL.gudang,
+    ],
+    schema: strRecord({
+      kode: itemCode,
+      nama_barang: optText(200, "Item name"),
+      stok: intIn("Stok fisik", 0, 100_000),
+      tanggal: optDate("Tanggal opname"),
+      catatan: optText(300, "Remark"),
+      gudang: optText(100, "Gudang"),
+    }),
+  },
+  apd_sizes: {
+    id: "apd_sizes",
+    group: "apd",
+    label: "APD: Ukuran karyawan",
+    description: "Ukuran baju, celana, sepatu, dan warna helm/kacamata/rompi per karyawan (mirip sheet Populasi Manpower); dipakai mengisi form pengajuan otomatis. Karyawan dicari lewat NRP, atau nama + site. Sel kosong = ukuran lama tidak diubah.",
+    needsSite: false,
+    modes: ["upsert"],
+    keyLabel: "NRP / Nama + Site",
+    keyOf: (d) => (d.nrp ? `nrp|${d.nrp.toLowerCase()}` : `${d.nama.toLowerCase()}|${d.site.toLowerCase()}`),
+    templateSheet: "Ukuran APD",
+    columns: [
+      COL.nrp,
+      { key: "nama", label: "Nama", aliases: ["nama", "nama karyawan", "karyawan"], example: "Budi Santoso", hint: "Wajib bila NRP kosong" },
+      { key: "site", label: "Site", aliases: ["site", "lokasi"], example: "MIFA", hint: "Nama atau kode lokasi; membantu bila ada nama yang sama" },
+      ...SIZE_TYPES.map((t) => ({ key: t.code, label: t.label, aliases: t.aliases, example: t.example })),
+    ],
+    schema: strRecord({
+      nrp: optText(40, "NRP"),
+      nama: optText(120, "Nama"),
+      site: optText(120, "Site"),
+      ...Object.fromEntries(SIZE_TYPES.map((t) => [t.code, optText(20, t.label)])),
+    }),
+  },
+};
 
 export const IMPORT_TARGETS: Record<ImportTargetId, ImportTarget> = {
   employees: {
@@ -421,6 +695,7 @@ export const IMPORT_TARGETS: Record<ImportTargetId, ImportTarget> = {
       catatan: optText(1000, "Catatan"),
     }),
   },
+  ...APD_IMPORT_TARGETS,
 };
 
 export const IMPORT_TARGET_LIST = Object.values(IMPORT_TARGETS);
@@ -435,6 +710,10 @@ function crossCheck(id: ImportTargetId, d: Record<string, string>): string | nul
   }
   if (id === "mnt_scrap" && !d.aktual_kg && !d.forecast_kg) return "Isi aktual atau forecast (kg)";
   if (id === "mcu" && d.berlaku_sampai < d.tanggal) return "Berlaku sampai tidak boleh sebelum tanggal MCU";
+  if (id === "apd_sizes") {
+    if (!d.nrp && !d.nama) return "Isi NRP atau Nama";
+    if (!SIZE_TYPES.some((t) => d[t.code])) return "Tidak ada ukuran yang diisi (baris dilewati)";
+  }
   return null;
 }
 
@@ -471,7 +750,9 @@ export function validateRows(target: ImportTarget, table: string[][], mapping: R
     if (!parsed.success) return { n, d: null, errors: parsed.error.issues.map((x) => x.message) };
     const cross = crossCheck(target.id, parsed.data);
     if (cross) return { n, d: null, errors: [cross] };
-    const key = target.keyOf(parsed.data).toLowerCase();
+    const k = target.keyOf(parsed.data);
+    if (k === null) return { n, d: parsed.data, errors: [] };
+    const key = k.toLowerCase();
     const first = seen.get(key);
     if (first !== undefined) return { n, d: null, errors: [`Duplikat di file: ${target.keyLabel} sama dengan baris ${first}`] };
     seen.set(key, n);

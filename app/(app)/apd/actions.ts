@@ -3,12 +3,14 @@
 // Server Action Monitoring APD. zod → RPC / approval engine (hak dicek di DB) → push untuk notifikasi yang dibuat RPC.
 import { revalidatePath } from "next/cache";
 import { fail, invalid, NOT_ALLOWED, ok, type FormState } from "@/lib/action-state";
+import { APD_EXPORT_TABS, buildApdExport, type ApdExportTab } from "@/lib/apd-export";
 import { APD_IMPORT_MAX_BYTES, parseApdPopulation, parseApdWorkbook, type ApdImportSummary, type ApdPopulationSummary } from "@/lib/apd-excel";
 import { itemSchema, moveSchema, requestMovesSchema, requestSchema, typeSchema } from "@/lib/apd-rules";
 import { actionAccess } from "@/lib/auth";
 import { cctv } from "@/lib/cctv";
 import { k3DbError } from "@/lib/k3-actions";
 import { notificationIds, sendPushForNotifications } from "@/lib/push";
+import { parseSiteParam } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/utils";
 
@@ -318,4 +320,17 @@ export async function requestMovesAction(kind: "in" | "out", values: unknown): P
   const r = data as { count: number; units: number };
   refresh(v.request_id);
   return ok(kind === "in" ? `Barang MR diterima: ${r.units} unit (${r.count} baris). Stok gudang bertambah.` : `APD dikirim: ${r.units} unit (${r.count} baris). Stok berkurang, pengajuan & jatuh tempo karyawan diperbarui.`, r);
+}
+
+// ---------------------------------------------------------------- ekspor Excel: jumlah "Semua data" (dihitung saat menu dibuka)
+export async function countApdExportAction(tab: string): Promise<number> {
+  const access = await actionAccess("viewer");
+  if (!access || !APD_EXPORT_TABS.includes(tab as ApdExportTab) || tab === "lengkap") return 0;
+  const { siteId, label, sites } = await parseSiteParam({ site: "semua" }, access);
+  try {
+    const out = await buildApdExport(await createClient(), tab as ApdExportTab, {}, { site: siteId, siteLabel: label, siteNames: Object.fromEntries(sites.map((s) => [s.id, s.name])) });
+    return out.count;
+  } catch {
+    return 0;
+  }
 }

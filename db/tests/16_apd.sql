@@ -198,12 +198,16 @@ select zz_test.expect_error('P7b site tanpa lokasi ditolak (sebut kodenya)',
   format($q$select __APP__.apd_import_legacy('GMI', '{}'::jsonb, %L::jsonb, %L)$q$, :'apd_payload', :'wh'), 'P0001', '%MIFA%');
 select __APP__.apd_import_legacy('GMI', jsonb_build_object('MIFA', :'site'), :'apd_payload'::jsonb, :'wh') as imp \gset
 reset role;
-select zz_test.check('P7c impor: barang baru saja (kode lama dipertahankan), SO/IN/OUT di gudang HO, pengajuan disetujui dengan OS dari qty supply',
-  (:'imp'::jsonb ->> 'items')::int = 1 and (:'imp'::jsonb ->> 'out')::int = 1 and (:'imp'::jsonb ->> 'requests')::int = 1
+select zz_test.check('P7c impor: master barang = Excel (kode sama tanpa perubahan tidak dihitung, kode di luar Excel nonaktif), SO/IN/OUT di gudang HO, pengajuan disetujui dengan OS dari qty supply',
+  (:'imp'::jsonb ->> 'items')::int = 1
+  and (select is_active from __APP__.apd_items where code = 'SS-01-40')
+  and not (select is_active from __APP__.apd_items where code = 'KS-01-03') and (:'imp'::jsonb ->> 'out')::int = 1 and (:'imp'::jsonb ->> 'requests')::int = 1
   and (select stock = 13 from __APP__.apd_stock_overview(:'wh') where code = 'TST-01')
   and (select dest_location_id = :'site' and recipient_name = 'Pekerja Uji' from __APP__.apd_stock_moves where source = 'import' and kind = 'out')
   and (select r.status = 'approved' and p.outstanding_total = 1 from __APP__.apd_requests r join __APP__.apd_request_progress p on p.request_id = r.id where r.source = 'import')
   and not exists (select 1 from __APP__.apd_stock_moves_logs l join __APP__.apd_stock_moves m on m.id = l.record_id where m.source = 'import'));
+-- uji berikutnya memakai barang seed: aktifkan kembali (di produksi barang di luar Excel memang dinonaktifkan, 31)
+update __APP__.apd_items set is_active = true where not is_active;
 select zz_test.login('scm@demo.lourdes.test');
 set role authenticated;
 select zz_test.expect_error('P7d impor kedua ditolak',

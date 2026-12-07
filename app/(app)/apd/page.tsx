@@ -14,6 +14,7 @@ import {
   getStockByWarehouse,
   listOpenPlans,
   holdingChips,
+  holdingMatrix,
   itemChips,
   listApdItems,
   listApdTypes,
@@ -21,7 +22,6 @@ import {
   listOpsRequests,
   listRequests,
   listWarehouses,
-  matchesTerms,
   moveChips,
   pageItems,
   pageMoves,
@@ -36,7 +36,6 @@ import {
   parseStockParams,
   parseTypeParams,
   requestChips,
-  sortBy,
   stockChips,
   typeChips,
   type ApdItem,
@@ -86,6 +85,7 @@ import { parseSiteParam } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
 import { ApdItemSheet, ApdTypeSheet, MoveSheet } from "./apd-sheets";
+import { FullExportButton } from "./full-export-button";
 import { RequestMovesSheet, type OpsItem, type OpsWarehouse } from "./ops-sheets";
 
 export const metadata: Metadata = { title: "Monitoring APD" };
@@ -135,6 +135,7 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
             {canManage && <RequestMovesSheet kind="out" trigger={<Button variant="outline"><ArrowUpFromLine /> OUT Barang</Button>} {...ops$} />}
             {writer && <Link href="/apd/pengajuan/baru" className={buttonVariants()}><FilePlus2 /> Ajukan APD</Link>}
             {canManage && <MoveSheet trigger={<Button variant="ghost" size="sm"><ArrowDownUp /> In / Out lain</Button>} warehouses={whOptions} items={itemOptions} employees={empOptions} sites={siteOptions} />}
+            <FullExportButton />
             {(canManage || (writer && access.functions.includes("hr"))) && <Link href="/apd/impor" className={buttonVariants({ variant: "ghost", size: "sm" })}><Upload /> Impor Data</Link>}
           </>
         }
@@ -185,6 +186,7 @@ function TypesTab({ sp, types, canPolicy }: { sp: SearchParams; types: ApdType[]
         page={page}
         size={size}
         total={total}
+        exportTab="periodik"
         itemLabel="jenis APD"
       >
         <TypesTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} canPolicy={canPolicy} />
@@ -221,6 +223,7 @@ function ItemsTab({ sp, items, types, typeOptions, canManage }: { sp: SearchPara
         page={page}
         size={size}
         total={total}
+        exportTab="barang"
         itemLabel="barang"
       >
         <ItemsTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} canManage={canManage} types={typeOptions} />
@@ -371,6 +374,7 @@ async function RequestsTab({
         page={page}
         size={size}
         total={total}
+        exportTab="pengajuan"
         itemLabel="pengajuan"
       >
         <RequestsTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} canManage={canManage} ops={ops} />
@@ -401,6 +405,7 @@ async function StockTab({ supabase, sp, warehouses, types }: { supabase: Supa; s
         page={page}
         size={size}
         total={total}
+        exportTab="stok"
         itemLabel="barang"
       >
         <StockTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} />
@@ -434,6 +439,7 @@ async function MovesTab({ supabase, sp, site, canManage, items, warehouses }: { 
         page={page}
         size={size}
         total={total}
+        exportTab="mutasi"
         itemLabel="transaksi"
       >
         <MovesTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} canManage={canManage} />
@@ -448,7 +454,6 @@ const MATRIX_STATE: Record<string, { label: string; cell: string }> = {
   due_soon: { label: "MR", cell: "bg-amber-100 text-amber-900 dark:bg-amber-950/60 dark:text-amber-200" },
   ok: { label: "On Time", cell: "bg-green-100 text-green-900 dark:bg-green-950/50 dark:text-green-200" },
 };
-const STATE_RANK: Record<string, number> = { expired: 0, due_soon: 1, ok: 2 };
 const SubTh = ({ children, first }: { children: string; first?: boolean }) => <th scope="col" className={cn("border-b px-2 py-1.5 text-left font-medium whitespace-nowrap", first && "border-l")}>{children}</th>;
 const SortTh = ({ id, label, dir = "asc", className }: { id: string; label: string; dir?: "asc" | "desc"; className?: string }) => (
   <th scope="col" rowSpan={2} className={cn("border-b px-2 text-left font-medium", className)}>
@@ -469,33 +474,8 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
   const typeNames = new Map(types.map((t) => [t.code, t.name]));
   const jobOptions = [...new Set(raw.map((h) => h.jobTitle).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")).map((j) => ({ value: j, label: j }));
   const typeOptions = types.filter((t) => raw.some((h) => h.typeCode === t.code)).map((t) => ({ value: t.code, label: t.name }));
-  const all = raw.filter((h) => (!p.types.length || p.types.includes(h.typeCode)) && (!p.jobs.length || p.jobs.includes(h.jobTitle)));
-  const byEmp = new Map<string, { id: string; name: string; code: string | null; jobTitle: string; site: string; cells: Map<string, HoldingRow>; worst: number; nearest: number }>();
-  for (const h of all) {
-    const e = byEmp.get(h.employeeId) ?? { id: h.employeeId, name: h.employeeName, code: h.employeeCode, jobTitle: h.jobTitle, site: siteNames[h.locationId] ?? "-", cells: new Map(), worst: 2, nearest: Infinity };
-    e.cells.set(h.typeCode, h);
-    e.worst = Math.min(e.worst, STATE_RANK[h.state] ?? 2);
-    e.nearest = Math.min(e.nearest, h.daysLeft);
-    byEmp.set(h.employeeId, e);
-  }
-  let people = [...byEmp.values()].filter(
-    (e) => (p.state === "semua" || [...e.cells.values()].some((h) => h.state === p.state)) && matchesTerms([e.name, e.code, e.jobTitle], p.q),
-  );
-  people = people.sort((a, b) => a.site.localeCompare(b.site, "id") || a.name.localeCompare(b.name, "id"));
-  if (!p.sort.isDefault) {
-    const get = { site: (e: (typeof people)[number]) => e.site, nama: (e: (typeof people)[number]) => e.name, jabatan: (e: (typeof people)[number]) => e.jobTitle, mendesak: (e: (typeof people)[number]) => e.nearest };
-    people = sortBy(people, get[p.sort.key], p.sort.dir);
-  }
+  const { people, groups, all } = holdingMatrix(raw, types, siteNames, p);
   const { rows: shown, total, page, size } = pageOf(people, p.page, p.size);
-  const present = new Set(all.map((h) => h.typeCode));
-  const groups = types
-    .filter((t) => present.has(t.code))
-    .map((t) => ({
-      code: t.code,
-      name: t.name,
-      sizeLabel: t.sizeKind === "none" ? null : t.sizeKind === "color" ? "Warna" : "UK",
-      qty: all.some((h) => h.typeCode === t.code && (h.lastQty ?? 1) > 1),
-    }));
   const count = (s: string) => all.filter((h) => h.state === s).length;
   const chips = holdingChips(p, typeNames);
   const offset = (page - 1) * size;
@@ -517,6 +497,7 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
         page={page}
         size={size}
         total={total}
+        exportTab="karyawan"
         itemLabel="karyawan"
       >
         {shown.length === 0 ? (

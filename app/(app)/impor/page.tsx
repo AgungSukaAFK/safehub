@@ -4,7 +4,7 @@ import { Content } from "@/components/list/content";
 import { PageHeader } from "@/components/page-header";
 import { requireAccess } from "@/lib/auth";
 import { formatDateTime } from "@/lib/format";
-import { IMPORT_TARGETS, type ImportGroup, type ImportTargetId } from "@/lib/import/targets";
+import { canImportTarget, IMPORT_TARGET_LIST, IMPORT_TARGETS, type ImportTargetId } from "@/lib/import/targets";
 import { parseSiteParam } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 import { ImportWizard } from "./import-wizard";
@@ -16,11 +16,9 @@ export default async function ImporPage({ searchParams }: PageProps<"/impor">) {
   const access = await requireAccess("viewer");
   const isAdmin = access.role === "admin" || access.platformAdmin;
   const writer = isAdmin || !access.functions.includes("auditor");
-  const groups: ImportGroup[] = [];
-  if (isAdmin || (writer && (access.functions.includes("hr") || access.functions.includes("hse")))) groups.push("people");
-  if (isAdmin || (writer && (access.functions.includes("maintenance") || access.functions.includes("hse")))) groups.push("maintenance");
-  if (isAdmin || (writer && (access.functions.includes("hse") || access.functions.includes("pengawas") || access.functions.includes("pjo")))) groups.push("tsp");
-  if (groups.length === 0) redirect("/");
+  // Monitoring APD punya halaman impor sendiri (/apd/impor)
+  const allowed = IMPORT_TARGET_LIST.filter((t) => t.group !== "apd" && canImportTarget({ isAdmin, writer, functions: access.functions }, t)).map((t) => t.id);
+  if (allowed.length === 0) redirect("/");
   const sp = await searchParams;
   const { siteId, sites } = await parseSiteParam(sp, access);
   const supabase = await createClient();
@@ -31,7 +29,7 @@ export default async function ImporPage({ searchParams }: PageProps<"/impor">) {
     <>
       <PageHeader title="Impor Data" description="Masukkan data awal manpower dan data dari sistem maintenance lewat Excel: unggah, cocokkan kolom, periksa, lalu impor" />
       <div className="col-span-12 flex flex-col gap-4">
-        <ImportWizard sites={sites.map((s) => ({ id: s.id, name: s.name }))} defaultSite={defaultSite} groups={groups} />
+        <ImportWizard sites={sites.map((s) => ({ id: s.id, name: s.name }))} defaultSite={defaultSite} allowedTargets={allowed} />
         <Content title="Riwayat Impor" description="10 impor terakhir Anda">
           {(jobs ?? []).length === 0 ? (
             <p className="text-sm text-muted-foreground">Belum ada impor.</p>

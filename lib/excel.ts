@@ -7,12 +7,22 @@ import { formatDateTime } from "@/lib/format";
 
 export type ExcelColumn<Row> = {
   header: string;
+  /** grup kolom: baris header kedua di atas, sel grup berurutan digabung (mis. matriks APD per jenis) */
+  group?: string;
+  /** warna latar sel data (ARGB, mis. "FFFEE2E2"); menimpa zebra */
+  fill?: (row: Row) => string | null | undefined;
   /** text (default) | money (#,##0) | number | date | datetime (WIB, nilai tanggal Excel asli) */
   type?: "text" | "money" | "number" | "date" | "datetime";
   value: (row: Row) => string | number | null | undefined;
 };
 
-export type ExcelSheet<Row> = { name: string; columns: ExcelColumn<Row>[]; rows: Row[] };
+export type ExcelSheet<Row> = {
+  name: string;
+  columns: ExcelColumn<Row>[];
+  rows: Row[];
+  /** kolom kiri yang dibekukan (mis. No + Nama) */
+  freezeColumns?: number;
+};
 
 export type ExcelInfo = {
   title: string;
@@ -39,10 +49,14 @@ function toExcelDate(v: string | number | null | undefined, dateOnly: boolean): 
 }
 
 function addSheet<Row>(wb: ExcelJS.Workbook, sheet: ExcelSheet<Row>) {
-  const ws = wb.addWorksheet(sheetName(sheet.name), { views: [{ state: "frozen", ySplit: 1 }] });
+  const grouped = sheet.columns.some((c) => c.group);
+  const head = grouped ? 2 : 1;
+  const ws = wb.addWorksheet(sheetName(sheet.name), { views: [{ state: "frozen", ySplit: head, xSplit: sheet.freezeColumns ?? 0 }] });
   const widths = sheet.columns.map((c) => c.header.length);
+  if (grouped) ws.addRow(sheet.columns.map((c) => c.group ?? c.header));
   ws.addRow(sheet.columns.map((c) => c.header));
 
+  const fills: (string | null)[][] = [];
   sheet.rows.forEach((row) => {
     const values = sheet.columns.map((c, i) => {
       const raw = c.value(row);
@@ -54,12 +68,13 @@ function addSheet<Row>(wb: ExcelJS.Workbook, sheet: ExcelSheet<Row>) {
       widths[i] = Math.max(widths[i], len);
       return v;
     });
+    fills.push(sheet.columns.map((c) => c.fill?.(row) ?? null));
     ws.addRow(values);
   });
 
   sheet.columns.forEach((c, i) => {
     const col = ws.getColumn(i + 1);
-    col.width = Math.min(45, Math.max(10, widths[i] + 2));
+    col.width = Math.min(45, Math.max(grouped ? 8 : 10, widths[i] + 2));
     if (c.type === "money") col.numFmt = "#,##0";
     if (c.type === "number") col.numFmt = "#,##0.###";
     if (c.type === "date") col.numFmt = "dd mmm yyyy";
@@ -68,19 +83,40 @@ function addSheet<Row>(wb: ExcelJS.Workbook, sheet: ExcelSheet<Row>) {
   });
 
   ws.eachRow((r, n) => {
-    r.eachCell({ includeEmpty: true }, (cell) => {
+    r.eachCell({ includeEmpty: true }, (cell, colNo) => {
       cell.border = { top: BORDER, left: BORDER, bottom: BORDER, right: BORDER };
-      if (n > 1 && n % 2 === 0) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: ZEBRA } };
+      if (n <= head) return;
+      const f = fills[n - head - 1]?.[colNo - 1];
+      if (f) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: f } };
+      else if ((n - head) % 2 === 0) cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: ZEBRA } };
     });
   });
-  const head = ws.getRow(1);
-  head.height = 22;
-  head.eachCell((cell) => {
-    cell.font = { bold: true, size: 11, color: { argb: "FFFFFFFF" } };
-    cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
-    cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
-  });
-  if (sheet.columns.length) ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: 1, column: sheet.columns.length } };
+  for (let h = 1; h <= head; h++) {
+    const row = ws.getRow(h);
+    row.height = 22;
+    row.eachCell((cell) => {
+      cell.font = { bold: true, size: 11, color: { argb: "FFFFFFFF" } };
+      cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
+      cell.alignment = { horizontal: "center", vertical: "middle", wrapText: true };
+    });
+  }
+  if (grouped) {
+    // kolom tanpa grup: header digabung vertikal; grup berurutan: digabung horizontal
+    let i = 0;
+    while (i < sheet.columns.length) {
+      const g = sheet.columns[i].group;
+      if (!g) {
+        ws.mergeCells(1, i + 1, 2, i + 1);
+        i++;
+        continue;
+      }
+      let j = i;
+      while (j + 1 < sheet.columns.length && sheet.columns[j + 1].group === g) j++;
+      if (j > i) ws.mergeCells(1, i + 1, 1, j + 1);
+      i = j + 1;
+    }
+  }
+  if (sheet.columns.length) ws.autoFilter = { from: { row: head, column: 1 }, to: { row: head, column: sheet.columns.length } };
 }
 
 /** Workbook berisi sheet data + sheet "Keterangan" (audit). */

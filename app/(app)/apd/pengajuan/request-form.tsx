@@ -12,7 +12,7 @@ import { SearchableSelect } from "@/components/form/searchable-select";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
-import { EVIDENCE_HINTS, lineStock, needsDeduction, needsEvidence, REASON_HINTS, REASON_LABELS, REASONS, type Reason, type StockCtx } from "@/lib/apd-rules";
+import { defaultWarehouse, EVIDENCE_HINTS, lineStock, needsDeduction, stockWarehouses, needsEvidence, REASON_HINTS, REASON_LABELS, REASONS, type Reason, type StockCtx } from "@/lib/apd-rules";
 import { BUCKET_LAMPIRAN } from "@/lib/app-config";
 import { compressImage, safeStorageName } from "@/lib/attachments";
 import type { FormState } from "@/lib/form-state";
@@ -22,7 +22,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
 import { saveRequestAction, syncRequestEvidenceAction } from "../actions";
-import { StockPanel } from "./stock-compare";
+import { StockPanel, warehouseLabel } from "./stock-compare";
 
 type TypeOpt = { id: string; code: string; name: string; sizeKind: string; spec: string | null };
 type ItemOpt = { id: string; code: string; name: string; typeId: string; size: string | null };
@@ -92,6 +92,8 @@ export function RequestForm({
   const [deductionAck, setDeductionAck] = useState(initial?.deductionAck ?? false);
   const [mrNo, setMrNo] = useState(initial?.mrNo ?? "");
   const [files, setFiles] = useState<File[]>([]);
+  // gudang pembanding stok: null = bawaan (gudang di site karyawan)
+  const [whPick, setWhPick] = useState<string | null>(null);
   const [lines, setLines] = useState<Line[]>(
     initial?.lines.map((l) => ({ key: nextKey(), type_id: l.typeId, item_id: l.itemId ?? "", size: l.size ?? "", qty: String(l.qty), note: l.note ?? "" })) ?? [],
   );
@@ -104,6 +106,9 @@ export function RequestForm({
   const incident = reason === "damaged" || reason === "lost";
   const evidence = needsEvidence(reason);
   const existingFiles = initial?.fileCount ?? 0;
+  const whReq = emp ? { locationId: emp.siteId } : null;
+  const whOptions = stockCtx && whReq ? stockWarehouses(stockCtx, whReq) : [];
+  const whId = stockCtx && whReq ? defaultWarehouse(stockCtx, whReq, whPick) : null;
   const minPlan = initial?.plannedOn && initial.plannedOn < todayWib() ? initial.plannedOn : todayWib();
 
   const addLine = (typeId = "", qty = 1) =>
@@ -256,13 +261,22 @@ export function RequestForm({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-semibold">APD yang diminta</h2>
-            {stockCtx && <p className="text-xs text-muted-foreground">Stok gudang ditampilkan di samping tiap APD{emp ? "" : " setelah karyawan dipilih"}.</p>}
+            {stockCtx && !emp && <p className="text-xs text-muted-foreground">Stok gudang tampil di samping tiap APD setelah karyawan dipilih.</p>}
           </div>
           <span className="flex gap-2">
             {reason === "new_hire" && <Button type="button" size="sm" variant="outline" onClick={addNewHireSet}>Isi set karyawan baru</Button>}
             <Button type="button" size="sm" variant="outline" onClick={() => addLine()}><Plus /> Tambah APD</Button>
           </span>
         </div>
+        {whOptions.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2 rounded-lg border bg-muted/30 px-3 py-2 text-sm">
+            <label htmlFor="apd-wh" className="font-medium">Bandingkan dengan stok gudang</label>
+            <select id="apd-wh" value={whId ?? ""} onChange={(e) => setWhPick(e.target.value)} className="h-8 max-w-full rounded-md border bg-background px-2 text-sm">
+              {whOptions.map((w) => <option key={w.id} value={w.id}>{warehouseLabel(w)}</option>)}
+            </select>
+            <span className="text-xs text-muted-foreground">Angka stok hanya untuk gudang ini; gudang lain tampil sebagai rincian.</span>
+          </div>
+        )}
         {err("lines") && <p role="alert" className="text-sm text-red-600 dark:text-red-400">{err("lines")}</p>}
         {lines.length === 0 ? (
           <p className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Belum ada APD. Klik Tambah APD.</p>
@@ -271,7 +285,7 @@ export function RequestForm({
             {lines.map((l, i) => {
               const t = typeById.get(l.type_id);
               const itemOpts = items.filter((x) => x.typeId === l.type_id);
-              const s = stockCtx && emp && l.type_id ? lineStock(stockCtx, { id: initial?.id, locationId: emp.siteId }, { typeId: l.type_id, itemId: l.item_id || null, size: l.size, need: Number(l.qty) || 0 }) : null;
+              const s = stockCtx && emp && l.type_id ? lineStock(stockCtx, { id: initial?.id, locationId: emp.siteId }, { typeId: l.type_id, itemId: l.item_id || null, size: l.size, need: Number(l.qty) || 0 }, whId) : null;
               return (
                 <li key={l.key} className={cn("grid gap-3 rounded-lg border p-3", stockCtx && "md:grid-cols-[minmax(0,1fr)_17rem]")}>
                   <div className="grid gap-2 sm:grid-cols-[1fr_8rem_5rem_auto] sm:items-end">

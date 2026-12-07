@@ -282,18 +282,20 @@ export const TRACKED_LABELS: Record<(typeof TRACKED_FILTERS)[number], string> = 
 // ---------------------------------------------------------------- stok vs pengajuan (revisi 2026-12-07)
 // Stok dicatat per BARANG per GUDANG; baris pengajuan biasanya hanya jenis + ukuran. Barang yang dihitung:
 // barang spesifik bila dipilih, selain itu semua barang jenis itu (disaring ukuran bila barang jenis itu punya ukuran).
-// Gudang: gudang yang lokasinya = site pengajuan; bila tidak ada, semua gudang yang terlihat.
-// "Dipesan" = sisa kirim pengajuan LAIN yang sudah disetujui untuk barang yang sama (gudang yang sama).
+// Perbandingan SELALU terhadap SATU gudang yang disebut namanya (tidak dijumlah semua gudang): bawaan = gudang di site
+// pengajuan (`defaultWarehouse`), bisa diganti user. Stok gudang lain ditampilkan terpisah sebagai rincian.
+// "Dipesan lain" = sisa kirim pengajuan LAIN yang sudah disetujui di site yang sama (gudang baru ditentukan saat kirim).
+export type StockWarehouse = { id: string; name: string; locationId: string | null; companyCode: string };
 export type StockCtx = {
   items: { id: string; code: string; name: string; typeId: string; size: string | null }[];
-  warehouses: { id: string; name: string; locationId: string | null }[];
+  warehouses: StockWarehouse[];
   /** `${gudang}|${barang}` → stok */
   stock: Record<string, number>;
   reserved: { requestId: string; locationId: string; typeId: string; itemId: string | null; size: string | null; outstanding: number }[];
 };
 export type LineStock = {
-  /** label gudang yang dihitung */
-  scope: string;
+  /** gudang pembanding; null = belum ada gudang */
+  warehouse: { id: string; name: string; atSite: boolean } | null;
   stock: number;
   reserved: number;
   /** stok − dipesan pengajuan lain */
@@ -303,8 +305,10 @@ export type LineStock = {
   /** available − need (minus = kurang) */
   after: number;
   state: keyof typeof LINE_STOCK_STATE;
-  /** rincian barang yang dihitung (stok > 0 lebih dulu) */
+  /** rincian barang di gudang pembanding (stok > 0 lebih dulu) */
   items: { code: string; name: string; size: string | null; stock: number }[];
+  /** stok barang yang sama di gudang LAIN (hanya yang > 0), terbanyak dulu */
+  others: { id: string; name: string; stock: number }[];
 };
 export const LINE_STOCK_STATE = {
   ok: { label: "Stok cukup", color: "green" },
@@ -315,26 +319,45 @@ export const LINE_STOCK_STATE = {
 
 const normSize = (s: string | null | undefined) => (s ?? "").trim().toUpperCase();
 
+/** Gudang yang boleh dibandingkan untuk pengajuan (company sama bila diketahui), gudang di site pengajuan lebih dulu. */
+export function stockWarehouses(ctx: StockCtx, req: { locationId: string; companyCode?: string | null }): (StockWarehouse & { atSite: boolean })[] {
+  return ctx.warehouses
+    .filter((w) => !req.companyCode || w.companyCode === req.companyCode)
+    .map((w) => ({ ...w, atSite: w.locationId === req.locationId }))
+    .sort((a, b) => Number(b.atSite) - Number(a.atSite));
+}
+/** Gudang pembanding bawaan: `preferred` bila valid, lalu gudang di site pengajuan, lalu gudang pertama. */
+export function defaultWarehouse(ctx: StockCtx, req: { locationId: string; companyCode?: string | null }, preferred?: string | null): string | null {
+  const ws = stockWarehouses(ctx, req);
+  return ws.find((w) => w.id === preferred)?.id ?? ws[0]?.id ?? null;
+}
+
 export function lineStock(
   ctx: StockCtx,
-  req: { id?: string | null; locationId: string },
+  req: { id?: string | null; locationId: string; companyCode?: string | null },
   line: { typeId: string; itemId?: string | null; size?: string | null; need: number },
+  warehouseId: string | null,
 ): LineStock {
-  const siteWh = ctx.warehouses.filter((w) => w.locationId === req.locationId);
-  const wh = siteWh.length ? siteWh : ctx.warehouses;
-  const scope = siteWh.length ? siteWh.map((w) => w.name).join(", ") : "Semua gudang";
+  const ws = stockWarehouses(ctx, req);
+  const w = ws.find((x) => x.id === warehouseId) ?? null;
   let cands = line.itemId ? ctx.items.filter((i) => i.id === line.itemId) : ctx.items.filter((i) => i.typeId === line.typeId);
   const sized = !line.itemId && !!normSize(line.size) && cands.some((i) => normSize(i.size));
   if (sized) cands = cands.filter((i) => normSize(i.size) === normSize(line.size));
-  const items = cands
-    .map((i) => ({ code: i.code, name: i.name, size: i.size, stock: wh.reduce((s, w) => s + (ctx.stock[`${w.id}|${i.id}`] ?? 0), 0) }))
-    .sort((a, b) => b.stock - a.stock || a.code.localeCompare(b.code));
+  const qtyAt = (wid: string, itemId: string) => ctx.stock[`${wid}|${itemId}`] ?? 0;
+  const items = w
+    ? cands.map((i) => ({ code: i.code, name: i.name, size: i.size, stock: qtyAt(w.id, i.id) })).sort((a, b) => b.stock - a.stock || a.code.localeCompare(b.code))
+    : [];
+  const others = ws
+    .filter((x) => x.id !== w?.id)
+    .map((x) => ({ id: x.id, name: x.name, stock: cands.reduce((s, i) => s + Math.max(qtyAt(x.id, i.id), 0), 0) }))
+    .filter((x) => x.stock > 0)
+    .sort((a, b) => b.stock - a.stock);
   const ids = new Set(cands.map((i) => i.id));
   const reserved = ctx.reserved
     .filter(
       (r) =>
         r.requestId !== req.id &&
-        (!siteWh.length || r.locationId === req.locationId) &&
+        r.locationId === req.locationId &&
         (r.itemId ? ids.has(r.itemId) : r.typeId === line.typeId && (!sized || normSize(r.size) === normSize(line.size))),
     )
     .reduce((s, r) => s + r.outstanding, 0);
@@ -342,5 +365,5 @@ export function lineStock(
   const available = stock - reserved;
   const after = available - line.need;
   const state: LineStock["state"] = line.need <= 0 ? "done" : after >= 0 ? "ok" : available > 0 ? "short" : "empty";
-  return { scope, stock, reserved, available, need: line.need, after, state, items };
+  return { warehouse: w ? { id: w.id, name: w.name, atSite: w.atSite } : null, stock, reserved, available, need: line.need, after, state, items, others };
 }

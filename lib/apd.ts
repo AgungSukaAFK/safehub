@@ -644,6 +644,42 @@ export async function listHoldings(supabase: ServerClient, site: SiteChoice, p: 
     .filter((h) => (p.state === "semua" || h.state === p.state) && matchesTerms([h.employeeName, h.employeeCode, h.jobTitle], p.q));
 }
 
+/**
+ * Matriks APD per karyawan (SATU sumber tab APD Karyawan + ekspor Excel), mengikuti sheet "Populasi Manpower": satu baris per
+ * karyawan, satu grup kolom per jenis. Grup = jenis yang muncul di data (atau yang dipilih filter); kolom UK hanya untuk jenis
+ * berukuran, QTY hanya bila ada penerimaan > 1. Filter status = karyawan yang punya minimal satu APD berstatus itu.
+ */
+export type HoldingPerson = { id: string; name: string; code: string | null; jobTitle: string; site: string; cells: Map<string, HoldingRow>; worst: number; nearest: number };
+export type HoldingGroup = { code: string; name: string; sizeLabel: string | null; qty: boolean };
+const STATE_RANK: Record<string, number> = { expired: 0, due_soon: 1, ok: 2 };
+export function holdingMatrix(raw: HoldingRow[], types: ApdType[], siteNames: Record<string, string>, p: Omit<HoldingListParams, "page" | "size">) {
+  const all = raw.filter((h) => (!p.types.length || p.types.includes(h.typeCode)) && (!p.jobs.length || p.jobs.includes(h.jobTitle)));
+  const byEmp = new Map<string, HoldingPerson>();
+  for (const h of all) {
+    const e = byEmp.get(h.employeeId) ?? { id: h.employeeId, name: h.employeeName, code: h.employeeCode, jobTitle: h.jobTitle, site: siteNames[h.locationId] ?? "-", cells: new Map(), worst: 2, nearest: Infinity };
+    e.cells.set(h.typeCode, h);
+    e.worst = Math.min(e.worst, STATE_RANK[h.state] ?? 2);
+    e.nearest = Math.min(e.nearest, h.daysLeft);
+    byEmp.set(h.employeeId, e);
+  }
+  let people = [...byEmp.values()].filter((e) => (p.state === "semua" || [...e.cells.values()].some((h) => h.state === p.state)) && matchesTerms([e.name, e.code, e.jobTitle], p.q));
+  people = people.sort((a, b) => a.site.localeCompare(b.site, "id") || a.name.localeCompare(b.name, "id"));
+  if (!p.sort.isDefault) {
+    const get: Record<(typeof HOLDING_SORTS)[number], (e: HoldingPerson) => string | number> = { site: (e) => e.site, nama: (e) => e.name, jabatan: (e) => e.jobTitle, mendesak: (e) => e.nearest };
+    people = sortBy(people, get[p.sort.key], p.sort.dir);
+  }
+  const present = new Set(all.map((h) => h.typeCode));
+  const groups: HoldingGroup[] = types
+    .filter((t) => present.has(t.code))
+    .map((t) => ({
+      code: t.code,
+      name: t.name,
+      sizeLabel: t.sizeKind === "none" ? null : t.sizeKind === "color" ? "Warna" : "UK",
+      qty: all.some((h) => h.typeCode === t.code && (h.lastQty ?? 1) > 1),
+    }));
+  return { people, groups, all };
+}
+
 // ---------------------------------------------------------------- pengajuan
 /** Filter yang dijalankan di DB (juga dipakai APD saya). */
 export type RequestParams = {
@@ -1045,7 +1081,7 @@ export async function getStockContext(supabase: ServerClient): Promise<StockCtx>
   );
   return {
     items: items.map((i) => ({ id: i.id, code: i.code, name: i.name, typeId: i.typeId, size: i.size })),
-    warehouses: warehouses.map((w) => ({ id: w.id, name: w.name, locationId: w.locationId })),
+    warehouses: warehouses.map((w) => ({ id: w.id, name: w.name, locationId: w.locationId, companyCode: w.companyCode })),
     stock,
     reserved: lines.map((l) => ({
       requestId: l.request_id!,

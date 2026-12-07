@@ -18,11 +18,43 @@ function filenameFrom(res: Response, fallback: string) {
   return m ? decodeURIComponent(m[1]) : fallback;
 }
 
+/** Unduh file dari route ekspor (fetch → blob) dengan toast progres/gagal. Dipakai juga tombol ekspor lain (mis. ekspor lengkap APD). */
+export async function downloadExcel(href: string, fallbackName: string): Promise<void> {
+  const id = toast.loading("Menyiapkan file Excel...");
+  try {
+    const res = await fetch(href, { cache: "no-store" });
+    if (res.status === 204) {
+      toast.warning("Tidak ada data untuk diunduh.", { id });
+      return;
+    }
+    if (!res.ok) {
+      const msg = await res.text().catch(() => "");
+      toast.error("Gagal menyiapkan file Excel", { id, description: msg || `Kode ${res.status}` });
+      return;
+    }
+    const blob = await res.blob();
+    const name = filenameFrom(res, fallbackName);
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    // Safari iOS/PWA butuh URL tetap hidup sebentar
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+    toast.success(`File ${name} diunduh.`, { id });
+  } catch {
+    toast.error("Gagal menyiapkan file Excel", { id, description: "Periksa koneksi internet lalu coba lagi." });
+  }
+}
+
 export function ExcelDownloadMenu({
   itemLabel,
   filteredCount,
   countAll,
   exportPath,
+  extraParams,
 }: {
   /** "pengajuan" */
   itemLabel: string;
@@ -31,6 +63,8 @@ export function ExcelDownloadMenu({
   countAll: () => Promise<number>;
   /** default `<pathname>/ekspor` */
   exportPath?: string;
+  /** parameter tetap yang selalu dikirim (mis. `{ tab: "stok" }` agar "Semua data" tetap tab yang sama) */
+  extraParams?: Record<string, string>;
 }) {
   const { pathname, searchParams } = useList();
   const online = useOnline();
@@ -39,38 +73,12 @@ export function ExcelDownloadMenu({
 
   const download = async (mode: "filter" | "semua") => {
     setBusy(true);
-    const id = toast.loading("Menyiapkan file Excel...");
-    try {
-      const params = new URLSearchParams(mode === "filter" ? searchParams.toString() : "");
-      params.delete("hal");
-      params.set("mode", mode);
-      const res = await fetch(`${exportPath ?? `${pathname}/ekspor`}?${params}`, { cache: "no-store" });
-      if (res.status === 204) {
-        toast.warning("Tidak ada data untuk diunduh.", { id });
-        return;
-      }
-      if (!res.ok) {
-        const msg = await res.text().catch(() => "");
-        toast.error("Gagal menyiapkan file Excel", { id, description: msg || `Kode ${res.status}` });
-        return;
-      }
-      const blob = await res.blob();
-      const name = filenameFrom(res, `${itemLabel}.xlsx`);
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = name;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      // Safari iOS/PWA butuh URL tetap hidup sebentar
-      setTimeout(() => URL.revokeObjectURL(url), 10_000);
-      toast.success(`File ${name} diunduh.`, { id });
-    } catch {
-      toast.error("Gagal menyiapkan file Excel", { id, description: "Periksa koneksi internet lalu coba lagi." });
-    } finally {
-      setBusy(false);
-    }
+    const params = new URLSearchParams(mode === "filter" ? searchParams.toString() : "");
+    params.delete("hal");
+    for (const [k, v] of Object.entries(extraParams ?? {})) params.set(k, v);
+    params.set("mode", mode);
+    await downloadExcel(`${exportPath ?? `${pathname}/ekspor`}?${params}`, `${itemLabel}.xlsx`);
+    setBusy(false);
   };
 
   const text = (n: number) => `(${n.toLocaleString("id-ID")} ${itemLabel})`;

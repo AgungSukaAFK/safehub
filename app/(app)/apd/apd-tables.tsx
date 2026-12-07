@@ -8,6 +8,7 @@ import Link from "next/link";
 import { ArrowDownToLine, MoreHorizontal, Pencil, Truck } from "lucide-react";
 import { StatusBadge } from "@/components/detail/status-badge";
 import { DataTable, type Column } from "@/components/list/data-table";
+import { ExcelDownloadMenu } from "@/components/list/excel-download-menu";
 import { FilterPanel, type FilterChip } from "@/components/list/filter-panel";
 import { ListPendingBar, ListProvider } from "@/components/list/list-context";
 import { ListSearchInput } from "@/components/list/list-search-input";
@@ -20,6 +21,7 @@ import type { ApdType, ItemRow, MoveRow, OpsRequest, RequestRow, StockRow } from
 import { FULFILLMENT, intervalText, MOVE_KIND, MR_STATE, mrState, REASON_LABELS, REQUEST_STATUS, SIZE_KIND_LABELS, type Reason } from "@/lib/apd-rules";
 import { formatDate, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { countApdExportAction } from "./actions";
 import { ApdItemSheet, ApdTypeSheet, VoidMoveButton } from "./apd-sheets";
 import { MrButton, RequestMovesSheet, type OpsItem, type OpsWarehouse } from "./ops-sheets";
 
@@ -35,6 +37,7 @@ export function ApdListShell({
   size,
   total,
   itemLabel,
+  exportTab,
   children,
 }: {
   search: { placeholder: string; fields: readonly string[] };
@@ -45,6 +48,8 @@ export function ApdListShell({
   size: number;
   total: number;
   itemLabel: string;
+  /** tab ekspor Excel (route /apd/ekspor); kosong = tanpa tombol unduh */
+  exportTab?: string;
   children: ReactNode;
 }) {
   return (
@@ -52,6 +57,9 @@ export function ApdListShell({
       <div className="space-y-3">
         <ListToolbar>
           <ListSearchInput placeholder={search.placeholder} searchableFields={search.fields} advanced hotkey />
+          {exportTab && (
+            <ExcelDownloadMenu itemLabel={itemLabel} filteredCount={total} countAll={() => countApdExportAction(exportTab)} exportPath="/apd/ekspor" extraParams={{ tab: exportTab }} />
+          )}
         </ListToolbar>
         <FilterPanel chips={chips}>{filters}</FilterPanel>
         <ListPendingBar />

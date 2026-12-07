@@ -22,7 +22,8 @@ export async function parseImportFileAction(formData: FormData): Promise<ParseRe
   if (!/\.xlsx$/i.test(file.name)) return { status: "error", message: "Format harus .xlsx. Simpan file Excel Anda sebagai .xlsx." };
   if (file.size > MAX_IMPORT_BYTES) return { status: "error", message: `File terlalu besar (maks. ${MAX_IMPORT_BYTES / 1024 / 1024} MB).` };
   try {
-    const sheet = await parseXlsx(await file.arrayBuffer());
+    const target = IMPORT_TARGETS[String(formData.get("target") ?? "") as ImportTargetId];
+    const sheet = await parseXlsx(await file.arrayBuffer(), target?.sheetNames ?? []);
     if (sheet.rows.length === 0) return { status: "error", message: "File hanya berisi header; tidak ada baris data." };
     return { status: "ok", sheet, filename: file.name.slice(0, 200) };
   } catch (e) {
@@ -41,10 +42,12 @@ export async function commitImportAction(
   siteId: string | null,
   table: string[][],
   mapping: Record<string, number | null>,
+  warehouseId: string | null = null,
 ): Promise<FormState & { result?: CommitResult }> {
   if (!(await actionAccess("viewer"))) return NOT_ALLOWED;
   const target = IMPORT_TARGETS[targetId as ImportTargetId];
-  if (!target || !["insert", "upsert"].includes(mode)) return fail("Target atau mode impor tidak valid.");
+  if (!target || !["insert", "upsert"].includes(mode) || (target.modes && !target.modes.includes(mode as "insert"))) return fail("Target atau mode impor tidak valid.");
+  if (warehouseId !== null && !isUuid(warehouseId)) return fail("Gudang tidak valid.");
   if (!Array.isArray(table) || table.length === 0 || table.length > MAX_IMPORT_ROWS) return fail(`Impor memuat 1 sampai ${MAX_IMPORT_ROWS} baris.`);
   if (target.needsSite && !(siteId && isUuid(siteId))) return fail("Pilih site tujuan.");
   const checked = validateRows(target, table, mapping);
@@ -59,12 +62,12 @@ export async function commitImportAction(
     p_filename: filename.slice(0, 200),
     p_location: (target.needsSite ? siteId : null) as string,
     p_company: null as unknown as string,
-    p_rows: valid.map((r) => ({ n: r.n, d: r.d })),
+    p_rows: valid.map((r) => ({ n: r.n, d: target.warehouse && warehouseId ? { ...r.d, gudang_default: warehouseId } : r.d })),
   });
   if (error) return k3DbError(error);
   const r = data as { job_id: string; total: number; ok: number; failed: number; errors: { row: number; message: string }[] };
   await cctv({ category: "config", action: "import.commit", summary: `Impor ${target.label}: ${r.ok} berhasil, ${r.failed + invalid} gagal/dilewati (${filename})`, entity: "import_jobs", recordId: r.job_id, recordLabel: filename });
-  for (const p of ["/manpower", "/kompetensi", "/mcu", "/impor", "/maintenance", "/tsp", "/"]) revalidatePath(p);
+  for (const p of ["/manpower", "/kompetensi", "/mcu", "/impor", "/maintenance", "/tsp", "/apd", "/apd/impor", "/"]) revalidatePath(p);
   return {
     ...ok(`${r.ok} baris berhasil diimpor.`),
     result: { total: checked.length, ok: r.ok, failed: r.failed + invalid, errors: r.errors, jobId: r.job_id },

@@ -93,7 +93,7 @@ export function ApdImportWizard({ locations, warehouses }: { locations: { id: st
                 <ul className="mt-2 list-disc space-y-0.5 pl-5 text-muted-foreground">{summary.notes.map((n) => <li key={n}>{n}</li>)}</ul>
               </details>
             )}
-            <p className="mt-3 text-xs text-muted-foreground">Stok awal bertanggal 1 Oktober 2026. Barang yang kodenya sudah ada tidak ditimpa. Karyawan belum ditautkan ke Manpower (menunggu daftar NRP).</p>
+            <p className="mt-3 text-xs text-muted-foreground">Stok awal bertanggal 1 Oktober 2026. Master barang mengikuti Excel: kode yang sudah ada ditimpa, barang yang tidak ada di Excel dinonaktifkan. Karyawan ditautkan lewat bagian 2 (Populasi Manpower).</p>
           </Content>
 
           <Content title="3. Gudang tujuan stok" description="Stok awal (SO), barang masuk (IN), dan pengiriman (OUT) dari Excel dicatat di gudang ini (gudang APD pusat).">
@@ -127,7 +127,7 @@ export function ApdImportWizard({ locations, warehouses }: { locations: { id: st
           <div className="col-span-12">
             <ConfirmDialog
               title="Impor data lama APD?"
-              description="Semua data ditulis dalam satu transaksi dan hanya bisa dilakukan sekali. Pastikan pemetaan site sudah benar."
+              description="Semua data ditulis dalam satu transaksi dan hanya bisa dilakukan sekali (selama belum ada transaksi hasil impor). Pastikan pemetaan site sudah benar."
               confirmText="Impor"
               confirmDisabled={missing.length > 0 || !wh}
               onConfirm={commit}

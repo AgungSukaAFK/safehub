@@ -13,6 +13,7 @@ import {
   APD_REQUEST_FIELD_LABELS,
   EVIDENCE_HINTS,
   FULFILLMENT,
+  defaultWarehouse,
   LINE_STOCK_STATE,
   lineStock,
   MR_STATE,
@@ -21,6 +22,7 @@ import {
   needsEvidence,
   REASON_LABELS,
   REQUEST_STATUS,
+  stockWarehouses,
   type Reason,
 } from "@/lib/apd-rules";
 import { currentTurn } from "@/lib/approval-types";
@@ -28,11 +30,12 @@ import { requireAccess } from "@/lib/auth";
 import { getCompanies } from "@/lib/companies";
 import { daysBetween } from "@/lib/expiry";
 import { formatDate, formatNumber, todayWib } from "@/lib/format";
+import { textParam } from "@/lib/search-params";
 import { createClient } from "@/lib/supabase/server";
 import { cn, isUuid } from "@/lib/utils";
 import { ObservasiFiles } from "../../../observasi/[id]/observasi-files";
 import { MrButton, RequestMovesSheet } from "../../ops-sheets";
-import { ItemBreakdown } from "../stock-compare";
+import { ItemBreakdown, OtherWarehouses, warehouseLabel } from "../stock-compare";
 import { CancelButton, DecideButtons, EvidenceUpload, PrintBeritaAcara, SubmitButton, WithdrawButton } from "./request-controls";
 
 export async function generateMetadata({ params }: PageProps<"/apd/pengajuan/[id]">): Promise<Metadata> {
@@ -44,9 +47,10 @@ export async function generateMetadata({ params }: PageProps<"/apd/pengajuan/[id
 }
 
 // Detail Pengajuan APD: isi Berita Acara, foto bukti, jalur approval, pemenuhan per baris (OUT dari gudang), cetak.
-export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/pengajuan/[id]">) {
+export default async function ApdRequestDetailPage({ params, searchParams }: PageProps<"/apd/pengajuan/[id]">) {
   const access = await requireAccess("viewer");
   const { id } = await params;
+  const sp = await searchParams;
   if (!isUuid(id)) notFound();
   const supabase = await createClient();
   const r = await getRequestDetail(supabase, id, access.userId);
@@ -77,10 +81,13 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
     ops ? getStockByWarehouse(supabase) : Promise.resolve({} as Record<string, number>),
     showStock ? getStockContext(supabase) : Promise.resolve(null),
   ]);
+  // gudang pembanding: ?gudang= (pilihan user), bawaan = gudang di site pengajuan
+  const whOptions = stockCtx ? stockWarehouses(stockCtx, r) : [];
+  const whId = stockCtx ? defaultWarehouse(stockCtx, r, textParam(sp, "gudang")) : null;
+  const wh = whOptions.find((w) => w.id === whId) ?? null;
   const lineStocks = new Map(
-    stockCtx ? r.lines.map((l) => [l.id, lineStock(stockCtx, r, { typeId: l.typeId, itemId: l.itemId, size: l.size, need: approved ? l.outstanding : l.qty })]) : [],
+    stockCtx ? r.lines.map((l) => [l.id, lineStock(stockCtx, r, { typeId: l.typeId, itemId: l.itemId, size: l.size, need: approved ? l.outstanding : l.qty }, whId)]) : [],
   );
-  const stockScope = lineStocks.values().next().value?.scope ?? null;
   const planLate = stillOpen && r.plannedOn ? daysBetween(r.plannedOn, todayWib()) : 0;
   const opsProps = {
     requests: opsReqs.filter((x) => x.id === r.id),
@@ -194,18 +201,35 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
           r.status === "approved"
             ? `${totalOs > 0 ? `${formatNumber(totalOs)} unit belum dikirim` : "Semua sudah dikirim"}${r.leadDays !== null ? ` · lead time ${r.leadDays} hari` : ""}`
             : "Pengiriman dicatat gudang setelah disetujui.",
-          showStock && stockScope ? `Stok: ${stockScope}. Dipesan lain = sisa kirim pengajuan lain yang sudah disetujui.` : null,
+          showStock ? "Stok = gudang terpilih saja (tidak dijumlah dengan gudang lain). Dipesan lain = sisa kirim pengajuan lain yang sudah disetujui di site ini." : null,
         ]
           .filter(Boolean)
           .join(" ")}
       >
+        {showStock && (
+          <nav aria-label="Gudang pembanding stok" className="mb-3 flex flex-wrap items-center gap-1.5 text-sm">
+            <span className="mr-1 font-medium">Stok gudang:</span>
+            {whOptions.length === 0 && <span className="text-muted-foreground">Belum ada gudang APD (Master Data → Gudang APD).</span>}
+            {whOptions.map((w) => (
+              <Link
+                key={w.id}
+                href={`/apd/pengajuan/${r.id}?gudang=${w.id}`}
+                scroll={false}
+                aria-current={w.id === whId ? "true" : undefined}
+                className={cn("rounded-full border px-3 py-1 text-xs", w.id === whId ? "border-primary bg-primary text-primary-foreground" : "hover:bg-accent")}
+              >
+                {warehouseLabel(w)}
+              </Link>
+            ))}
+          </nav>
+        )}
         <div className="overflow-x-auto rounded-lg border">
-          <table className={cn("w-full text-sm", showStock ? "min-w-[1040px]" : "min-w-[640px]")}>
+          <table className={cn("w-full text-sm", showStock ? "min-w-[1200px]" : "min-w-[640px]")}>
             <thead className="text-xs text-muted-foreground">
               {showStock && (
                 <tr className="border-b">
                   <th scope="colgroup" colSpan={6} className="bg-muted/40 px-3 py-1.5 text-left font-semibold text-foreground">Pengajuan</th>
-                  <th scope="colgroup" colSpan={5} className="border-l-2 border-primary/30 bg-primary/5 px-3 py-1.5 text-left font-semibold text-foreground">Stok gudang</th>
+                  <th scope="colgroup" colSpan={6} className="border-l-2 border-primary/30 bg-primary/5 px-3 py-1.5 text-left font-semibold text-foreground">Stok · {wh ? warehouseLabel(wh) : "belum ada gudang"}</th>
                 </tr>
               )}
               <tr>
@@ -213,7 +237,7 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
                   <th key={h} scope="col" className={cn("bg-muted/40 px-3 py-2 font-medium", i >= 2 ? "text-right" : "text-left")}>{h}</th>
                 ))}
                 {showStock &&
-                  ["Stok", "Dipesan lain", "Sisa", "Status", "Barang gudang"].map((h, i) => (
+                  ["Stok", "Dipesan lain", "Sisa", "Status", "Barang di gudang ini", "Gudang lain"].map((h, i) => (
                     <th key={h} scope="col" className={cn("bg-primary/5 px-3 py-2 font-medium", i === 0 && "border-l-2 border-primary/30", i < 3 ? "text-right" : "text-left")}>{h}</th>
                   ))}
               </tr>
@@ -238,6 +262,7 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
                         </td>
                         <td className="bg-primary/[0.02] px-3 py-2"><StatusBadge value={s.state} map={LINE_STOCK_STATE} /></td>
                         <td className="bg-primary/[0.02] px-3 py-2"><ItemBreakdown s={s} max={3} /></td>
+                        <td className="bg-primary/[0.02] px-3 py-2"><OtherWarehouses s={s} /></td>
                       </>
                     )}
                   </tr>

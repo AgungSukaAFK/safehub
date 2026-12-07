@@ -30,7 +30,8 @@ export const PEOPLE_FIELD_LABELS: Record<string, FieldLabel> = {
   code: { label: "NIK" },
   name: { label: "Nama" },
   job_title: { label: "Jabatan" },
-  department: { label: "Section" },
+  department: { label: "Section (lama)" },
+  location_id: { label: "Site" },
   employment: { label: "Hubungan kerja" },
   join_date: { label: "Tanggal mulai", format: "date" },
   status: { label: "Status", format: "status", statuses: EMPLOYEE_STATUS },
@@ -55,10 +56,10 @@ const reqDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal wajib diisi");
 export const employeeSchema = z.object({
   location_id: uuid,
   company_code: z.string().max(16).optional().nullable(),
-  code: z.string().trim().min(2, "NIK wajib diisi").max(30),
+  /** NRP/NIK opsional (30_apd_revisi); kosong = belum ada */
+  code: z.string().trim().min(2, "NIK minimal 2 karakter atau kosongkan").max(30).or(z.literal("")).optional().nullable(),
   name: z.string().trim().min(2, "Nama wajib diisi").max(120),
   job_title: z.string().trim().min(2, "Jabatan wajib diisi").max(80),
-  department: z.string().trim().max(80).optional().nullable(),
   employment: z.enum(EMPLOYMENTS),
   join_date: optDate,
   status: z.enum(["active", "inactive"]).default("active"),

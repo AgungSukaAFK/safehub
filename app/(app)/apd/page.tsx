@@ -12,6 +12,8 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import {
   getApdSummary,
   getStockByWarehouse,
+  getStockContext,
+  listOpenPlans,
   holdingChips,
   itemChips,
   listApdItems,
@@ -52,6 +54,8 @@ import {
   FULFILLMENT,
   HOLDING_SEARCH_FIELDS,
   HOLDING_STATE,
+  lineStock,
+  REQUEST_STATUS,
   ITEM_SEARCH_FIELDS,
   MOVE_KIND,
   MOVE_KINDS,
@@ -76,7 +80,8 @@ import {
   VOID_LABELS,
 } from "@/lib/apd-rules";
 import { requireAccess } from "@/lib/auth";
-import { formatDate, formatNumber } from "@/lib/format";
+import { daysBetween } from "@/lib/expiry";
+import { formatDate, formatNumber, todayWib } from "@/lib/format";
 import { enumParam, hrefWith, type SearchParams } from "@/lib/search-params";
 import { ApdListShell, ItemsTable, MovesTable, RequestsTable, StockTable, TypesTable } from "./apd-tables";
 import { parseSiteParam } from "@/lib/sites";
@@ -119,7 +124,7 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
   const opsWh: OpsWarehouse[] = warehouses.map((w) => ({ id: w.id, name: w.name, locationName: w.locationName }));
   const ops$ = { requests: ops, items: opsItems, warehouses: opsWh, stock: stockBy };
   const { data: emps } = canManage ? await supabase.from("employees").select("id, code, name").eq("status", "active").order("name").limit(2000) : { data: [] };
-  const empOptions = (emps ?? []).map((e) => ({ value: e.id, label: `${e.name} · ${e.code}` }));
+  const empOptions = (emps ?? []).map((e) => ({ value: e.id, label: e.code ? `${e.name} · ${e.code}` : e.name }));
 
   return (
     <>
@@ -270,7 +275,7 @@ const DUE_LIMIT = 12;
 
 /** Ringkasan: karyawan dengan APD lewat / segera jatuh tempo, satu baris per karyawan, paling mendesak di atas. */
 function DueList({ rows, title, description, empty, status }: { rows: HoldingRow[]; title: string; description: string; empty: string; status: "expired" | "due_soon" }) {
-  const byEmp = new Map<string, { id: string; name: string; code: string; jobTitle: string; items: HoldingRow[] }>();
+  const byEmp = new Map<string, { id: string; name: string; code: string | null; jobTitle: string; items: HoldingRow[] }>();
   for (const h of rows) {
     const e = byEmp.get(h.employeeId) ?? { id: h.employeeId, name: h.employeeName, code: h.employeeCode, jobTitle: h.jobTitle, items: [] };
     e.items.push(h);
@@ -298,7 +303,7 @@ function DueList({ rows, title, description, empty, status }: { rows: HoldingRow
             <li key={e.id} className="flex flex-wrap items-start gap-x-3 gap-y-1.5 px-5 py-2.5">
               <div className="min-w-0 flex-1">
                 <Link href={`/manpower/${e.id}`} className="font-medium underline underline-offset-2">{e.name}</Link>
-                <small className="block truncate text-xs text-muted-foreground">{e.code} · {e.jobTitle}</small>
+                <small className="block truncate text-xs text-muted-foreground">{e.code ? `${e.code} · ${e.jobTitle}` : e.jobTitle}</small>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {e.items.map((h) => (
                     <span key={h.typeCode} className={cn("rounded border px-1.5 py-0.5 text-xs", expired ? "border-red-200 bg-red-50 text-red-800 dark:border-red-900 dark:bg-red-950/40 dark:text-red-200" : "border-amber-200 bg-amber-50 text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200")}>
@@ -338,8 +343,21 @@ async function RequestsTab({
   ops: { requests: OpsRequest[]; items: OpsItem[]; warehouses: OpsWarehouse[]; stock: Record<string, number> };
 }) {
   const p = parseRequestParams(sp);
-  const all = await listRequests(supabase, p, site, 5000);
-  const { rows, total, page, size } = pageRequests(all, p);
+  const [all, stockCtx] = await Promise.all([listRequests(supabase, p, site, 5000), getStockContext(supabase)]);
+  const { rows: paged, total, page, size } = pageRequests(all, p);
+  // stok hanya untuk pengajuan yang masih perlu dipenuhi: belum disetujui (butuh = qty) / disetujui dengan sisa kirim
+  const today = todayWib();
+  const rows = paged.map((r) => {
+    const open = ["draft", "pending_approval", "rejected"].includes(r.status) || (r.status === "approved" && r.outstanding > 0);
+    return {
+      ...r,
+      planLateDays: open && r.plannedOn ? daysBetween(r.plannedOn, today) : null,
+      items: r.items.map((l) => ({
+        ...l,
+        stock: open ? lineStock(stockCtx, r, { typeId: l.typeId, itemId: l.itemId, size: l.size, need: r.status === "approved" ? l.outstanding : l.qty }) : null,
+      })),
+    };
+  });
   const chips = requestChips(p);
   const open = all.filter((r) => r.status === "approved" && r.outstanding > 0).length;
   return (
@@ -455,12 +473,13 @@ const SortTh = ({ id, label, dir = "asc", className }: { id: string; label: stri
  */
 async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase: Supa; sp: SearchParams; site: string | null; types: ApdType[]; siteNames: Record<string, string> }) {
   const p = parseHoldingParams(sp);
-  const raw = await listHoldings(supabase, site, { state: "semua", q: "" });
+  const [raw, plans] = await Promise.all([listHoldings(supabase, site, { state: "semua", q: "" }), listOpenPlans(supabase, site)]);
+  const today = todayWib();
   const typeNames = new Map(types.map((t) => [t.code, t.name]));
   const jobOptions = [...new Set(raw.map((h) => h.jobTitle).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")).map((j) => ({ value: j, label: j }));
   const typeOptions = types.filter((t) => raw.some((h) => h.typeCode === t.code)).map((t) => ({ value: t.code, label: t.name }));
   const all = raw.filter((h) => (!p.types.length || p.types.includes(h.typeCode)) && (!p.jobs.length || p.jobs.includes(h.jobTitle)));
-  const byEmp = new Map<string, { id: string; name: string; code: string; jobTitle: string; site: string; cells: Map<string, HoldingRow>; worst: number; nearest: number }>();
+  const byEmp = new Map<string, { id: string; name: string; code: string | null; jobTitle: string; site: string; cells: Map<string, HoldingRow>; worst: number; nearest: number }>();
   for (const h of all) {
     const e = byEmp.get(h.employeeId) ?? { id: h.employeeId, name: h.employeeName, code: h.employeeCode, jobTitle: h.jobTitle, site: siteNames[h.locationId] ?? "-", cells: new Map(), worst: 2, nearest: Infinity };
     e.cells.set(h.typeCode, h);
@@ -495,7 +514,7 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
       description={`${formatNumber(total)} karyawan · ${count("expired")} APD expired · ${count("due_soon")} APD perlu MR. Supply = terakhir terima, Duedate = Supply + periodik Matrix APD, MR = masuk masa peringatan.`}
     >
       <ApdListShell
-        search={{ placeholder: "Cari nama, NIK, jabatan...", fields: HOLDING_SEARCH_FIELDS }}
+        search={{ placeholder: "Cari nama, NRP, jabatan...", fields: HOLDING_SEARCH_FIELDS }}
         chips={chips}
         filters={
           <FilterFields>
@@ -528,7 +547,7 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
                   {groups.map((g) => (
                     <th key={g.code} scope="colgroup" colSpan={4 + (g.sizeLabel ? 1 : 0) + (g.qty ? 1 : 0)} className="border-b border-l px-2 py-1.5 text-center font-semibold text-foreground">{g.name}</th>
                   ))}
-                  <th scope="col" rowSpan={2} className="border-b border-l px-2 py-1.5 font-medium">{""}</th>
+                  <th scope="col" rowSpan={2} className="border-b border-l px-2 py-1.5 text-left font-medium">Pengajuan / Rencana kirim</th>
                 </tr>
                 <tr>
                   {groups.map((g) => (
@@ -549,7 +568,7 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
                     <td className="sticky left-0 z-10 w-9 border-t bg-card px-2 py-1.5 tabular-nums group-hover:bg-muted">{offset + i + 1}</td>
                     <td className="sticky left-9 z-10 border-t border-r bg-card px-2 py-1.5 group-hover:bg-muted">
                       <Link href={`/manpower/${e.id}`} className="font-medium underline underline-offset-2"><Hl text={e.name} /></Link>
-                      <small className="block text-[11px] text-muted-foreground"><Hl text={e.code} /></small>
+                      <small className="block text-[11px] text-muted-foreground">{e.code ? <Hl text={e.code} /> : "NRP belum ada"}</small>
                     </td>
                     <td className="border-t px-2 py-1.5 whitespace-nowrap">{e.site}</td>
                     <td className="border-t px-2 py-1.5 whitespace-nowrap"><Hl text={e.jobTitle} /></td>
@@ -571,7 +590,20 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
                       );
                     })}
                     <td className="border-t border-l px-2 py-1.5 whitespace-nowrap">
-                      {e.worst < 2 && <Link href={`/apd/pengajuan/baru?karyawan=${e.id}&alasan=periodic`} className="underline underline-offset-2">Ajukan MR</Link>}
+                      {plans.get(e.id)?.length ? (
+                        <ul className="space-y-0.5">
+                          {plans.get(e.id)!.map((x) => (
+                            <li key={x.id}>
+                              <Link href={`/apd/pengajuan/${x.id}`} className="font-mono underline underline-offset-2">{x.code}</Link>
+                              <span className={cn("ml-1", x.plannedOn && x.plannedOn < today ? "font-medium text-red-700 dark:text-red-400" : "text-muted-foreground")}>
+                                {x.plannedOn ? `rencana ${formatDate(x.plannedOn)}` : REQUEST_STATUS[x.status]?.label}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        e.worst < 2 && <Link href={`/apd/pengajuan/baru?karyawan=${e.id}&alasan=periodic`} className="underline underline-offset-2">Ajukan MR</Link>
+                      )}
                     </td>
                   </tr>
                 ))}

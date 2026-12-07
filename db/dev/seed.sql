@@ -1152,9 +1152,9 @@ begin
 
   -- pengajuan disetujui (berkala, Rudi): kaos L x2, sudah terkirim 1
   insert into __APP__.apd_requests (company_code, location_id, code, employee_id, recipient_name, job_title, reason, requested_on, approved_on,
-                                    status, created_by, created_at)
+                                    planned_on, status, created_by, created_at)
   values ('GMI', v_site, __APP__.next_doc_number('APD', 'GMI', 'year'), v_rudi, 'Rudi Hartono', 'Teknisi AC', 'periodic', current_date - 6,
-          current_date - 4, 'approved', v_kar, now() - interval '6 days')
+          current_date - 4, current_date - 1, 'approved', v_kar, now() - interval '6 days')
   returning id into v_req;
   insert into __APP__.apd_request_lines (request_id, line_no, type_id, item_id, size, qty)
   select v_req, 1, t.id, i.id, 'L', 2 from __APP__.apd_types t join __APP__.apd_items i on i.code = 'KS-01-03' where t.code = 'uniform_tshirt'
@@ -1166,9 +1166,9 @@ begin
 
   -- draf (rusak, Rudi): belum ada foto bukti
   insert into __APP__.apd_requests (company_code, location_id, code, employee_id, recipient_name, job_title, reason, negligence, incident_on,
-                                    explanation, status, created_by)
+                                    explanation, planned_on, status, created_by)
   values ('GMI', v_site, __APP__.next_doc_number('APD', 'GMI', 'year'), v_rudi, 'Rudi Hartono', 'Teknisi AC', 'damaged', false, current_date - 1,
-          'Sol sepatu lepas saat pekerjaan di area workshop.', 'draft', v_kar)
+          'Sol sepatu lepas saat pekerjaan di area workshop.', current_date + 3, 'draft', v_kar)
   returning id into v_req;
   insert into __APP__.apd_request_lines (request_id, line_no, type_id, size, qty)
   select v_req, 1, t.id, '41', 1 from __APP__.apd_types t where t.code = 'safety_shoes';

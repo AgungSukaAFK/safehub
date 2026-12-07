@@ -21,23 +21,27 @@ const num = (v: string) => (v.trim() === "" ? 0 : Number(v));
 export function EmployeeSheet({
   trigger,
   siteId,
+  sites,
   companyCode,
   employee,
   contractors,
   jobTitles,
 }: {
   trigger: ReactElement;
+  /** site awal (karyawan baru = site terpilih; ubah = site karyawan) */
   siteId: string;
+  /** pilihan site dalam scope user (Section diganti Site, revisi 2026-12-07) */
+  sites: SelectOption[];
   companyCode?: string | null;
-  employee?: { id: string; code: string; name: string; jobTitle: string; department: string | null; employment: string; joinDate: string | null; status: string; contractorId: string | null };
+  employee?: { id: string; code: string | null; name: string; jobTitle: string; department: string | null; employment: string; joinDate: string | null; status: string; contractorId: string | null };
   contractors: SelectOption[];
   jobTitles: string[];
 }) {
   const fields: QuickField[] = [
-    { name: "code", label: "NIK", required: true, maxLength: 30, placeholder: "GMI-0017" },
+    { name: "code", label: "NIK", maxLength: 30, placeholder: "GMI-0017", hint: "Opsional. Kosongkan bila belum ada; wajib untuk impor sertifikat/MCU/permit." },
     { name: "name", label: "Nama", required: true, maxLength: 120 },
     { name: "job_title", label: "Jabatan", required: true, type: "select", options: jobTitles.map((j) => ({ value: j, label: j })), hint: "Pilih dari jabatan yang sudah ada atau ketik jabatan baru lewat Kebutuhan Manpower." },
-    { name: "department", label: "Section", maxLength: 80 },
+    { name: "location_id", label: "Site", type: "select", required: true, options: sites },
     { name: "employment", label: "Hubungan kerja", type: "select", required: true, options: EMPLOYMENTS.map((x) => ({ value: x, label: x })) },
     { name: "join_date", label: "Tanggal mulai", type: "date" },
     { name: "status", label: "Status", type: "select", options: [{ value: "active", label: "Aktif" }, { value: "inactive", label: "Nonaktif" }] },
@@ -49,8 +53,8 @@ export function EmployeeSheet({
       eyebrow="Manpower"
       title={employee ? `Ubah ${employee.name}` : "Tambah Karyawan"}
       fields={fields}
-      initial={employee ? { code: employee.code, name: employee.name, job_title: employee.jobTitle, department: employee.department, employment: employee.employment, join_date: employee.joinDate, status: employee.status, contractor_id: employee.contractorId } : { employment: "PKWTT", status: "active" }}
-      onSubmit={(v) => saveEmployeeAction(employee?.id ?? null, { ...v, location_id: siteId, company_code: companyCode ?? null })}
+      initial={employee ? { code: employee.code, name: employee.name, job_title: employee.jobTitle, location_id: siteId, employment: employee.employment, join_date: employee.joinDate, status: employee.status, contractor_id: employee.contractorId } : { location_id: siteId, employment: "PKWTT", status: "active" }}
+      onSubmit={(v) => saveEmployeeAction(employee?.id ?? null, { ...v, location_id: v.location_id || siteId, company_code: companyCode ?? null })}
     />
   );
 }

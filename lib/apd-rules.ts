@@ -43,10 +43,19 @@ export const REASON_LABELS: Record<Reason, string> = {
   lost: "Hilang",
 };
 export const REASON_HINTS: Record<Reason, string> = {
-  new_hire: "Set APD awal untuk karyawan baru (Form Request APD).",
-  periodic: "APD sudah mencapai masa periodik penggantian.",
-  damaged: "APD rusak sebelum masa periodiknya. Wajib foto bukti.",
-  lost: "APD hilang. Penggantian dipotong gaji sesuai Matrix APD.",
+  new_hire: "Set APD awal untuk karyawan baru (Form Request APD). Tanpa alasan & foto.",
+  periodic: "APD sudah mencapai masa periodik. Wajib alasan + foto APD lama.",
+  damaged: "APD rusak sebelum masa periodiknya. Wajib alasan + foto APD yang rusak.",
+  lost: "APD hilang (dipotong gaji sesuai Matrix APD). Wajib alasan + foto pendukung.",
+};
+/** Selain karyawan baru: alasan (penjelasan >= 10 karakter) + minimal satu foto wajib saat diajukan (30_apd_revisi). */
+export const needsEvidence = (reason: string) => reason !== "new_hire";
+/** Petunjuk foto per alasan (form & detail). */
+export const EVIDENCE_HINTS: Record<Reason, string> = {
+  new_hire: "Opsional untuk karyawan baru.",
+  periodic: "Foto APD lama yang akan diganti.",
+  damaged: "Foto APD yang rusak.",
+  lost: "Foto pendukung, mis. Berita Acara kehilangan yang sudah ditandatangani.",
 };
 
 /** Pemenuhan (turunan dari OUT tertaut, P6). Bermakna hanya untuk pengajuan disetujui. */
@@ -106,6 +115,7 @@ export const APD_REQUEST_FIELD_LABELS: Record<string, FieldLabel> = {
   negligence: { label: "Karena kelalaian", format: "boolean" },
   incident_on: { label: "Tanggal kejadian", format: "date" },
   last_received_on: { label: "Terakhir dapat APD", format: "date" },
+  planned_on: { label: "Rencana kirim", format: "date" },
   explanation: { label: "Penjelasan" },
   deduction_ack: { label: "Pernyataan potong gaji", format: "boolean" },
   mr_no: { label: "No MR" },
@@ -202,9 +212,11 @@ export const requestSchema = z
     explanation: optText(2000),
     deduction_ack: z.boolean().default(false),
     mr_no: optText(60),
+    planned_on: reqDate,
     lines: z.array(requestLineSchema).min(1, "Tambahkan minimal satu APD").max(30),
   })
-  .refine((v) => !["damaged", "lost"].includes(v.reason) || !!v.incident_on, { path: ["incident_on"], message: "Tanggal kerusakan/kehilangan wajib diisi" });
+  .refine((v) => !["damaged", "lost"].includes(v.reason) || !!v.incident_on, { path: ["incident_on"], message: "Tanggal kerusakan/kehilangan wajib diisi" })
+  .refine((v) => !needsEvidence(v.reason) || (v.explanation ?? "").trim().length >= 10, { path: ["explanation"], message: "Alasan wajib diisi, minimal 10 karakter" });
 export type RequestInput = z.infer<typeof requestSchema>;
 
 /** IN (terima MR) / OUT (kirim) banyak baris satu pengajuan sekaligus (28). Baris qty 0 dilewati. */
@@ -239,11 +251,11 @@ export function mrState(mrNo: string | null, received: number, qty: number): key
 export const REQUEST_SEARCH_FIELDS = ["Nomor", "Nama karyawan", "Jabatan", "No MR", "Penjelasan"] as const;
 export const STOCK_SEARCH_FIELDS = ["Kode barang", "Nama barang", "Jenis APD", "Merek", "Ukuran"] as const;
 export const MOVE_SEARCH_FIELDS = ["Penerima", "No ref", "PIC", "Catatan", "Kode barang", "Nama barang"] as const;
-export const HOLDING_SEARCH_FIELDS = ["Nama", "NIK", "Jabatan"] as const;
+export const HOLDING_SEARCH_FIELDS = ["Nama", "NRP", "Jabatan"] as const;
 export const TYPE_SEARCH_FIELDS = ["Jenis APD", "Spesifikasi", "Keterangan"] as const;
 export const ITEM_SEARCH_FIELDS = ["Kode", "Nama", "Merek", "Ukuran"] as const;
 
-export const REQUEST_SORTS = ["dibuat", "nomor", "karyawan", "site", "tanggal", "os"] as const;
+export const REQUEST_SORTS = ["dibuat", "nomor", "karyawan", "site", "tanggal", "rencana", "os"] as const;
 export const STOCK_SORTS = ["bawaan", "kode", "barang", "stok", "os", "terakhir"] as const;
 export const MOVE_SORTS = ["tanggal", "qty", "jenis"] as const;
 export const HOLDING_SORTS = ["site", "nama", "jabatan", "mendesak"] as const;
@@ -266,3 +278,69 @@ export const ACTIVE_FILTERS = ["aktif", "nonaktif"] as const;
 export const ACTIVE_LABELS: Record<(typeof ACTIVE_FILTERS)[number], string> = { aktif: "Aktif", nonaktif: "Nonaktif" };
 export const TRACKED_FILTERS = ["ya", "tidak"] as const;
 export const TRACKED_LABELS: Record<(typeof TRACKED_FILTERS)[number], string> = { ya: "Dilacak", tidak: "Tidak dilacak" };
+
+// ---------------------------------------------------------------- stok vs pengajuan (revisi 2026-12-07)
+// Stok dicatat per BARANG per GUDANG; baris pengajuan biasanya hanya jenis + ukuran. Barang yang dihitung:
+// barang spesifik bila dipilih, selain itu semua barang jenis itu (disaring ukuran bila barang jenis itu punya ukuran).
+// Gudang: gudang yang lokasinya = site pengajuan; bila tidak ada, semua gudang yang terlihat.
+// "Dipesan" = sisa kirim pengajuan LAIN yang sudah disetujui untuk barang yang sama (gudang yang sama).
+export type StockCtx = {
+  items: { id: string; code: string; name: string; typeId: string; size: string | null }[];
+  warehouses: { id: string; name: string; locationId: string | null }[];
+  /** `${gudang}|${barang}` → stok */
+  stock: Record<string, number>;
+  reserved: { requestId: string; locationId: string; typeId: string; itemId: string | null; size: string | null; outstanding: number }[];
+};
+export type LineStock = {
+  /** label gudang yang dihitung */
+  scope: string;
+  stock: number;
+  reserved: number;
+  /** stok − dipesan pengajuan lain */
+  available: number;
+  /** yang masih harus dipenuhi baris ini (qty, atau sisa kirim bila sudah disetujui) */
+  need: number;
+  /** available − need (minus = kurang) */
+  after: number;
+  state: keyof typeof LINE_STOCK_STATE;
+  /** rincian barang yang dihitung (stok > 0 lebih dulu) */
+  items: { code: string; name: string; size: string | null; stock: number }[];
+};
+export const LINE_STOCK_STATE = {
+  ok: { label: "Stok cukup", color: "green" },
+  short: { label: "Stok kurang", color: "amber" },
+  empty: { label: "Stok kosong", color: "red" },
+  done: { label: "Terpenuhi", color: "gray" },
+} satisfies Record<string, StatusDef>;
+
+const normSize = (s: string | null | undefined) => (s ?? "").trim().toUpperCase();
+
+export function lineStock(
+  ctx: StockCtx,
+  req: { id?: string | null; locationId: string },
+  line: { typeId: string; itemId?: string | null; size?: string | null; need: number },
+): LineStock {
+  const siteWh = ctx.warehouses.filter((w) => w.locationId === req.locationId);
+  const wh = siteWh.length ? siteWh : ctx.warehouses;
+  const scope = siteWh.length ? siteWh.map((w) => w.name).join(", ") : "Semua gudang";
+  let cands = line.itemId ? ctx.items.filter((i) => i.id === line.itemId) : ctx.items.filter((i) => i.typeId === line.typeId);
+  const sized = !line.itemId && !!normSize(line.size) && cands.some((i) => normSize(i.size));
+  if (sized) cands = cands.filter((i) => normSize(i.size) === normSize(line.size));
+  const items = cands
+    .map((i) => ({ code: i.code, name: i.name, size: i.size, stock: wh.reduce((s, w) => s + (ctx.stock[`${w.id}|${i.id}`] ?? 0), 0) }))
+    .sort((a, b) => b.stock - a.stock || a.code.localeCompare(b.code));
+  const ids = new Set(cands.map((i) => i.id));
+  const reserved = ctx.reserved
+    .filter(
+      (r) =>
+        r.requestId !== req.id &&
+        (!siteWh.length || r.locationId === req.locationId) &&
+        (r.itemId ? ids.has(r.itemId) : r.typeId === line.typeId && (!sized || normSize(r.size) === normSize(line.size))),
+    )
+    .reduce((s, r) => s + r.outstanding, 0);
+  const stock = items.reduce((s, i) => s + Math.max(i.stock, 0), 0);
+  const available = stock - reserved;
+  const after = available - line.need;
+  const state: LineStock["state"] = line.need <= 0 ? "done" : after >= 0 ? "ok" : available > 0 ? "short" : "empty";
+  return { scope, stock, reserved, available, need: line.need, after, state, items };
+}

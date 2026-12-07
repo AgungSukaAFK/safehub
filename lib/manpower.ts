@@ -51,7 +51,7 @@ export async function listEmployees(supabase: ServerClient, p: ManpowerParams): 
     const o = over.get(e.id);
     return {
       id: e.id,
-      code: e.code,
+      code: e.code ?? "-",
       name: e.name,
       jobTitle: e.job_title,
       department: e.department,
@@ -132,7 +132,7 @@ export async function getCompetencyMatrix(supabase: ServerClient, p: { site: Sit
   const needle = p.q.toLowerCase();
   let rows: MatrixRow[] = (emps ?? [])
     .filter((e) => byEmp.has(e.id) && (!p.jabatan || e.job_title === p.jabatan) && (!needle || (e.search_text ?? "").includes(needle)))
-    .map((e) => ({ employeeId: e.id, code: e.code, name: e.name, jobTitle: e.job_title, cells: byEmp.get(e.id)! }));
+    .map((e) => ({ employeeId: e.id, code: e.code ?? "-", name: e.name, jobTitle: e.job_title, cells: byEmp.get(e.id)! }));
   if (p.stateFilter !== "semua") rows = rows.filter((r) => Object.values(r.cells).some((c) => c.state === p.stateFilter));
   return { rows, competencies: comps.filter((c) => c.isActive) };
 }
@@ -176,7 +176,7 @@ export async function listMcu(supabase: ServerClient, p: { site: SiteChoice; q: 
       return {
         id: m?.id ?? "",
         employeeId: e.id,
-        code: e.code,
+        code: e.code ?? "-",
         name: e.name,
         jobTitle: e.job_title,
         checkedOn: m?.checked_on ?? "",
@@ -191,7 +191,8 @@ export async function listMcu(supabase: ServerClient, p: { site: SiteChoice; q: 
 // ---------------------------------------------------------------- profil karyawan
 export type EmployeeDetail = {
   id: string;
-  code: string;
+  /** NRP; null = belum ada */
+  code: string | null;
   name: string;
   jobTitle: string;
   department: string | null;

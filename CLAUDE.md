@@ -389,7 +389,7 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
   sebagai `20261126150000_safehub_apd_impor.sql`. `public.locations` produksi saat itu hanya `HEAD OFFICE (J5|KM 8A|KM 8B)`; HO APD =
   `HEAD OFFICE (KM 8A)`. Template approval `apd_request` belum ada di produksi (diisi admin di `/approval/template`).
 - **Karyawan APD** (`db/app/27_apd_karyawan.sql`, bagian 2 `/apd/impor`): `parseApdPopulation` (sheet Populasi Manpower) → RPC `apd_import_population`
-  (HR/HSE/admin, boleh diulang; karyawan baru = NIK sementara `APD-NNNN`, dicocokkan nama ternormalisasi `apd_norm_name` + site) + `apd_autolink`
+  (HR/HSE/admin, boleh diulang; karyawan baru dibuat tanpa NRP sejak 30 (dulu NIK sementara `APD-NNNN`), dicocokkan nama ternormalisasi `apd_norm_name` + site) + `apd_autolink`
   (OUT & pengajuan data lama ditautkan bila nama + site cocok tepat satu). Sisa: `apd_unlinked` (usulan pg_trgm) + `apd_link_recipient` (bagian 3).
   Data asli: 196 karyawan, 1.423 riwayat, 46 OUT + 21 pengajuan tertaut otomatis, 37 nama sisa. Lokasi yang perlu ada: 13 site + HO.
 - **Gudang & MR** (`db/app/28_apd_gudang.sql`, P20-P26): `apd_warehouses` (Master Data → Gudang APD, admin; terpisah dari site, lokasi opsional),
@@ -397,8 +397,18 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
   `apd_request_set_mr` → `apd_request_moves('in'|'out', p)` (banyak baris; IN tertaut baris = penerimaan MR, boleh sebagian; OUT = pemenuhan +
   jatuh tempo). `apd_move_save` = "Mutasi lain" (p.warehouse_id). UI: quick action di header `/apd` (`ops-sheets.tsx`: `RequestMovesSheet`,
   `MrButton`), tab `pengajuan` (daftar lama `/apd/pengajuan` = redirect). Impor lama: pilih gudang (`p_warehouse`).
+- **Revisi 2026-12-07** (`db/app/30_apd_revisi.sql`, uji `db/tests/20_apd_revisi.sql`): `apd_requests.planned_on` = tanggal rencana kirim (form: bawaan
+  hari ini, tidak boleh sebelum hari ini; wajib saat diajukan; tampil di daftar, detail, dan kolom "Pengajuan / Rencana kirim" matriks APD Karyawan lewat
+  `listOpenPlans`). Alasan selain `new_hire` wajib penjelasan >= 10 + minimal 1 foto (`needsEvidence`; foto dipilih di form lalu diunggah ke `apd/<id>/`
+  setelah draf tersimpan). **Stok vs pengajuan** = `lineStock(ctx, req, line)` (lib/apd-rules.ts, SATU rumus untuk form/daftar/detail) dengan
+  `getStockContext` (lib/apd.ts): barang = barang spesifik, atau semua barang jenis itu (disaring ukuran bila barangnya berukuran); gudang = gudang
+  berlokasi = site pengajuan, kalau tidak ada semua gudang; "Dipesan lain" = sisa kirim pengajuan LAIN yang disetujui. Hanya staf K3 (RLS Karyawan
+  tidak membuka stok). UI: `app/(app)/apd/pengajuan/stock-compare.tsx`. **NRP opsional**: `employees.code` nullable (APD-NNNN lama dikosongkan),
+  label NRP hanya di modul APD (Manpower tetap "NIK"); `employee_save` mempertahankan `department` bila kunci tidak dikirim. Manpower: kolom/field
+  Section diganti **Site** (`location_id`), impor Manpower tidak lagi membaca Section.
 - **Belum**: ekspor Excel stok/mutasi,
-  blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), ganti NIK sementara APD-NNNN dengan NRP asli.
+  blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), `types/database.ts` untuk 30 diedit
+  manual (jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal).
 
 ## Landing publik (`/selamat-datang`)
 

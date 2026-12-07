@@ -33,6 +33,8 @@ export default async function ManpowerPage({ searchParams }: PageProps<"/manpowe
   const supabase = await createClient();
   const [rows, summary, contractors, kpi] = await Promise.all([listEmployees(supabase, p), getManpowerSummary(supabase, siteId), getContractorOptions(supabase), getKpi(supabase, "manpower_fulfillment")]);
   const canManage = isAdmin || (!access.functions.includes("auditor") && (access.functions.includes("hr") || access.functions.includes("hse")));
+  const siteOptions = sites.map((s) => ({ value: s.id, label: s.name }));
+  const siteNames = new Map(sites.map((s) => [s.id, s.name]));
   const formSite = siteId ?? (access.profile.locationId && sites.some((s) => s.id === access.profile.locationId) ? access.profile.locationId : sites[0]?.id);
   const href = (c: Record<string, string | null>) => hrefWith("/manpower", sp, c);
   const jobTitles = summary.rows.map((r) => r.jobTitle);
@@ -49,6 +51,7 @@ export default async function ManpowerPage({ searchParams }: PageProps<"/manpowe
             <EmployeeSheet
               trigger={<Button><Plus /> Tambah Karyawan</Button>}
               siteId={formSite}
+              sites={siteOptions}
               contractors={contractors}
               jobTitles={jobTitles}
             />
@@ -125,7 +128,7 @@ export default async function ManpowerPage({ searchParams }: PageProps<"/manpowe
             <table className="w-full min-w-[980px] text-sm">
               <thead className="bg-muted/40 text-xs text-muted-foreground">
                 <tr>
-                  {["NIK", "Nama", "Jabatan", "Section", "Hubungan Kerja", "Mulai", "Status", "MCU", "Kompetensi", "Permit Site"].map((h) => (
+                  {["NIK", "Nama", "Jabatan", "Site", "Hubungan Kerja", "Mulai", "Status", "MCU", "Kompetensi", "Permit Site"].map((h) => (
                     <th key={h} scope="col" className="px-3 py-2 text-left font-medium">{h}</th>
                   ))}
                 </tr>
@@ -136,7 +139,7 @@ export default async function ManpowerPage({ searchParams }: PageProps<"/manpowe
                     <td className="px-3 py-2 tabular-nums">{r.code}</td>
                     <td className="px-3 py-2 font-medium"><Link href={`/manpower/${r.id}`} className="underline underline-offset-2">{r.name}</Link>{r.contractorName && <small className="block text-xs font-normal text-muted-foreground">{r.contractorName}</small>}</td>
                     <td className="px-3 py-2">{r.jobTitle}</td>
-                    <td className="px-3 py-2">{r.department ?? "-"}</td>
+                    <td className="px-3 py-2 whitespace-nowrap">{siteNames.get(r.siteId) ?? "-"}</td>
                     <td className="px-3 py-2">{r.employment}</td>
                     <td className="px-3 py-2 whitespace-nowrap">{r.joinDate ? formatDate(r.joinDate) : "-"}</td>
                     <td className="px-3 py-2"><StatusBadge value={r.status} map={EMPLOYEE_STATUS} /></td>

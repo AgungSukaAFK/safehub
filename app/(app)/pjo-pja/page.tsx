@@ -36,7 +36,7 @@ export default async function PjoPjaPage({ searchParams }: PageProps<"/pjo-pja">
     canManage ? supabase.from("employees").select("id, code, name, job_title").eq("status", "active").order("name").limit(500) : Promise.resolve({ data: [] as { id: string; code: string; name: string; job_title: string }[] }),
   ]);
   const href = (c: Record<string, string | null>) => hrefWith("/pjo-pja", sp, c);
-  const options = (emps.data ?? []).map((e) => ({ value: e.id, label: `${e.name} (${e.code})`, description: e.job_title }));
+  const options = (emps.data ?? []).map((e) => ({ value: e.id, label: e.code ? `${e.name} (${e.code})` : e.name, description: e.job_title }));
 
   return (
     <>

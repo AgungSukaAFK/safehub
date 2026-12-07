@@ -116,6 +116,11 @@ select zz_test.expect_error('P4b rusak karena kelalaian tanpa pernyataan potong 
 select __APP__.apd_request_save(:'req_draft', jsonb_build_object('employee_id', :'e_rudi', 'reason', 'damaged', 'negligence', true, 'deduction_ack', true,
   'incident_on', (current_date - 1)::text, 'explanation', 'Sol sepatu lepas saat pekerjaan di area workshop.',
   'lines', jsonb_build_array(jsonb_build_object('type_id', :'t_shoes', 'size', '41', 'qty', 1))));
+select zz_test.expect_error('P4b2 tanpa tanggal rencana kirim ditolak (30)',
+  format($q$select __APP__.approval_start('apd_request', %L)$q$, :'req_draft'), 'P0001', '%rencana kirim%');
+select __APP__.apd_request_save(:'req_draft', jsonb_build_object('employee_id', :'e_rudi', 'reason', 'damaged', 'negligence', true, 'deduction_ack', true,
+  'incident_on', (current_date - 1)::text, 'explanation', 'Sol sepatu lepas saat pekerjaan di area workshop.', 'planned_on', (current_date + 3)::text,
+  'lines', jsonb_build_array(jsonb_build_object('type_id', :'t_shoes', 'size', '41', 'qty', 1))));
 select __APP__.approval_start('apd_request', :'req_draft');
 select zz_test.check('P4c diajukan: pending_approval, 3 langkah, foto terhitung',
   (select status = 'pending_approval' and evidence_count = 1 and requested_on is not null from __APP__.apd_requests where id = :'req_draft')

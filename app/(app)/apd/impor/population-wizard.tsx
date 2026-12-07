@@ -1,7 +1,7 @@
 "use client";
 
 // Impor karyawan dari sheet Populasi Manpower (boleh diulang): file → ringkasan → petakan site → impor.
-// Karyawan dicocokkan nama + site (tidak dobel); yang baru diberi NIK sementara APD-NNNN. Riwayat lama tertaut otomatis.
+// Karyawan dicocokkan nama + site (tidak dobel); yang baru dibuat tanpa NRP (opsional sejak 30). Riwayat lama tertaut otomatis.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { UserPlus } from "lucide-react";
@@ -82,7 +82,7 @@ export function ApdPopulationWizard({ locations }: { locations: { id: string; na
               </details>
             )}
             <p className="text-xs text-muted-foreground">
-              Karyawan yang belum ada dibuat dengan <strong>NIK sementara APD-NNNN</strong> (ganti dengan NRP asli di Manpower kapan saja). Kolom Duedate/Warn Days Excel tidak dibaca:
+              Karyawan yang belum ada dibuat <strong>tanpa NRP</strong> (NRP tidak wajib; isi di Manpower kapan saja). Kolom Duedate/Warn Days Excel tidak dibaca:
               jatuh tempo dihitung ulang dari periodik Matrix APD.
             </p>
             <ul className="divide-y rounded-lg border">

@@ -125,7 +125,7 @@ export async function getContractorDetail(supabase: ServerClient, id: string, ca
       const d = docBy.get(t.id);
       return { typeId: t.id, typeName: t.name, id: d?.id ?? null, status: d?.status ?? "pending", validUntil: d?.valid_until ?? null, expiry: expiryOf(d?.valid_until ?? null, today), note: d?.note ?? null, evidence: d?.evidence_count ?? 0 };
     }),
-    personnel: (emps.data ?? []).map((e) => ({ id: e.id, code: e.code, name: e.name, jobTitle: e.job_title, status: e.status })),
+    personnel: (emps.data ?? []).map((e) => ({ id: e.id, code: e.code ?? "-", name: e.name, jobTitle: e.job_title, status: e.status })),
   };
 }
 

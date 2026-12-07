@@ -119,7 +119,7 @@ export async function getTrainingDetail(supabase: ServerClient, id: string): Pro
 /** Karyawan aktif di site pelatihan (untuk memilih peserta). */
 export async function listTrainingCandidates(supabase: ServerClient, siteId: string) {
   const { data } = await supabase.from("employees").select("id, code, name, job_title").eq("status", "active").eq("location_id", siteId).order("name").limit(500);
-  return (data ?? []).map((e) => ({ id: e.id, code: e.code, name: e.name, jobTitle: e.job_title }));
+  return (data ?? []).map((e) => ({ id: e.id, code: e.code ?? "-", name: e.name, jobTitle: e.job_title }));
 }
 
 export async function getEmployeeTrainings(supabase: ServerClient, employeeId: string) {

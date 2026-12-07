@@ -25,7 +25,7 @@ export default async function MyApdPage() {
     <>
       <PageHeader
         title="APD Saya"
-        description={employees.length ? employees.map((e) => `${e.name} · ${e.code}`).join(", ") : "Akun belum terhubung ke data karyawan"}
+        description={employees.length ? employees.map((e) => (e.code ? `${e.name} · ${e.code}` : e.name)).join(", ") : "Akun belum terhubung ke data karyawan"}
         actions={canCreate ? <Link href="/apd/pengajuan/baru" className={buttonVariants()}><Plus /> Ajukan APD</Link> : undefined}
       />
       {employees.length === 0 && (

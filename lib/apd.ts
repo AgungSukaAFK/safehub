@@ -32,6 +32,8 @@ import {
   TYPE_SORTS,
   VOID_FILTERS,
   VOID_LABELS,
+  type LineStock,
+  type StockCtx,
 } from "@/lib/apd-rules";
 import { BUCKET_LAMPIRAN } from "@/lib/app-config";
 import type { ApprovalStepView } from "@/lib/approval-types";
@@ -590,7 +592,8 @@ export function holdingChips(p: HoldingListParams, typeNames: Map<string, string
 export type HoldingRow = {
   employeeId: string;
   employeeName: string;
-  employeeCode: string;
+  /** NRP; null = belum ada */
+  employeeCode: string | null;
   jobTitle: string;
   locationId: string;
   typeCode: string;
@@ -606,7 +609,7 @@ export type HoldingRow = {
 const mapHolding = (h: {
   employee_id: string;
   employee_name: string;
-  employee_code: string;
+  employee_code: string | null;
   job_title: string;
   location_id: string;
   type_code: string;
@@ -621,7 +624,7 @@ const mapHolding = (h: {
 }): HoldingRow => ({
   employeeId: h.employee_id,
   employeeName: h.employee_name,
-  employeeCode: h.employee_code,
+  employeeCode: h.employee_code ?? null,
   jobTitle: h.job_title,
   locationId: h.location_id,
   typeCode: h.type_code,
@@ -701,6 +704,7 @@ export function pageRequests(all: RequestRow[], p: RequestListParams): Paged<Req
     karyawan: (r) => r.recipient,
     site: (r) => r.site,
     tanggal: (r) => r.requestedOn,
+    rencana: (r) => r.plannedOn,
     os: (r) => (r.status === "approved" ? r.outstanding : null),
   };
   rows = sortBy(rows, get[p.sort.key], p.sort.dir);
@@ -728,10 +732,30 @@ export type RequestRow = {
   /** unit MR yang sudah diterima gudang (IN tertaut) */
   received: number;
   employeeId: string | null;
+  locationId: string;
+  /** tanggal rencana kirim (30_apd_revisi) */
+  plannedOn: string | null;
+  /** baris APD diminta (urut line_no); `stock` diisi halaman bila perbandingan stok ditampilkan */
+  items: RequestRowLine[];
+  /** hari lewat dari rencana kirim (diisi halaman untuk pengajuan yang belum terkirim penuh) */
+  planLateDays?: number | null;
+};
+export type RequestRowLine = {
+  id: string;
+  /** line_no (urutan) */
+  no: number;
+  typeId: string;
+  typeName: string;
+  itemId: string | null;
+  itemCode: string | null;
+  size: string | null;
+  qty: number;
+  outstanding: number;
+  stock?: LineStock | null;
 };
 /** `mine`: hanya pengajuan buatan user atau untuk karyawan miliknya (APD saya). */
 export async function listRequests(supabase: ServerClient, p: RequestParams, site: SiteChoice, limit = 300, mine?: { userId: string; employeeIds: string[] }): Promise<RequestRow[]> {
-  let q = supabase.from("apd_requests").select("id, code, recipient_name, job_title, location_id, reason, status, source, mr_no, requested_on, approved_on, created_at, employee_id");
+  let q = supabase.from("apd_requests").select("id, code, recipient_name, job_title, location_id, reason, status, source, mr_no, requested_on, approved_on, created_at, employee_id, planned_on");
   if (site) q = q.eq("location_id", site);
   if (mine) q = q.or([`created_by.eq.${mine.userId}`, ...(mine.employeeIds.length ? [`employee_id.in.(${mine.employeeIds.join(",")})`] : [])].join(","));
   if (p.status === "terbuka") q = q.eq("status", "approved");
@@ -747,16 +771,32 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
   const [{ data, error }, names] = await Promise.all([q.order("created_at", { ascending: false }).limit(limit), getLocationNames(supabase)]);
   if (error) throw error;
   const ids = (data ?? []).map((r) => r.id);
-  const [prog, lineCounts] = await Promise.all([
+  const [prog, lineRows, types, items] = await Promise.all([
     inChunks(ids, (c) => supabase.from("apd_request_progress").select("*").in("request_id", c)),
-    inChunks(ids, (c) => supabase.from("apd_request_line_progress").select("request_id, received").in("request_id", c)),
+    inChunks(ids, (c) => supabase.from("apd_request_line_progress").select("line_id, request_id, line_no, type_id, item_id, size, qty, outstanding, received").in("request_id", c)),
+    listApdTypes(supabase),
+    listApdItems(supabase),
   ]);
   const pm = new Map(prog.map((x) => [x.request_id, x]));
-  const lc = new Map<string, number>();
+  const tn = new Map(types.map((t) => [t.id, t.name]));
+  const ic = new Map(items.map((i) => [i.id, i.code]));
   const rc = new Map<string, number>();
-  lineCounts.forEach((l) => {
-    lc.set(l.request_id!, (lc.get(l.request_id!) ?? 0) + 1);
+  const li = new Map<string, RequestRowLine[]>();
+  lineRows.forEach((l) => {
     rc.set(l.request_id!, (rc.get(l.request_id!) ?? 0) + (l.received ?? 0));
+    const arr = li.get(l.request_id!) ?? [];
+    arr.push({
+      no: l.line_no ?? 0,
+      id: l.line_id!,
+      typeId: l.type_id!,
+      typeName: tn.get(l.type_id!) ?? "-",
+      itemId: l.item_id,
+      itemCode: l.item_id ? (ic.get(l.item_id) ?? null) : null,
+      size: l.size,
+      qty: l.qty ?? 0,
+      outstanding: l.outstanding ?? 0,
+    });
+    li.set(l.request_id!, arr);
   });
   const rows = (data ?? []).map((r) => {
     const g = pm.get(r.id);
@@ -773,7 +813,7 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
       requestedOn: r.requested_on,
       approvedOn: r.approved_on,
       createdAt: r.created_at,
-      lines: lc.get(r.id) ?? 0,
+      lines: li.get(r.id)?.length ?? 0,
       qtyTotal: g?.qty_total ?? 0,
       supplied: g?.supplied_total ?? 0,
       outstanding: g?.outstanding_total ?? 0,
@@ -781,6 +821,9 @@ export async function listRequests(supabase: ServerClient, p: RequestParams, sit
       leadDays: g?.lead_days ?? null,
       received: rc.get(r.id) ?? 0,
       employeeId: r.employee_id,
+      locationId: r.location_id,
+      plannedOn: r.planned_on,
+      items: (li.get(r.id) ?? []).sort((a, b) => a.no - b.no),
     };
   });
   return p.status === "terbuka" ? rows.filter((r) => r.outstanding > 0) : rows;
@@ -820,6 +863,7 @@ export type RequestDetail = {
   mrNo: string | null;
   requestedOn: string | null;
   approvedOn: string | null;
+  plannedOn: string | null;
   status: string;
   source: string;
   cancelNote: string | null;
@@ -900,6 +944,7 @@ export async function getRequestDetail(supabase: ServerClient, id: string, userI
     mrNo: r.mr_no,
     requestedOn: r.requested_on,
     approvedOn: r.approved_on,
+    plannedOn: r.planned_on,
     status: r.status,
     source: r.source,
     cancelNote: r.cancel_note,
@@ -935,10 +980,10 @@ export async function getRequestDetail(supabase: ServerClient, id: string, userI
 }
 
 // ---------------------------------------------------------------- form pengajuan
-export type EmployeeOption = { id: string; code: string; name: string; jobTitle: string; siteId: string; sizes: Record<string, string> };
+export type EmployeeOption = { id: string; /** NRP (opsional) */ code: string | null; name: string; jobTitle: string; siteId: string; sizes: Record<string, string> };
 /** Staf: karyawan aktif dalam scope (opsional satu site). Karyawan: dirinya sendiri lewat apd_my_employees. */
 export async function listRequestEmployees(supabase: ServerClient, staff: boolean, site: SiteChoice): Promise<EmployeeOption[]> {
-  let emps: { id: string; code: string; name: string; job_title: string; location_id: string }[] = [];
+  let emps: { id: string; code: string | null; name: string; job_title: string; location_id: string }[] = [];
   if (staff) {
     let q = supabase.from("employees").select("id, code, name, job_title, location_id").eq("status", "active");
     if (site) q = q.eq("location_id", site);
@@ -984,7 +1029,7 @@ export async function listEmployeesBySite(supabase: ServerClient, siteIds: strin
   if (!siteIds.length) return {};
   const { data } = await supabase.from("employees").select("id, code, name, location_id").eq("status", "active").in("location_id", siteIds).order("name").limit(5000);
   const out: Record<string, { value: string; label: string }[]> = {};
-  (data ?? []).forEach((e) => (out[e.location_id] ??= []).push({ value: e.id, label: `${e.name} · ${e.code}` }));
+  (data ?? []).forEach((e) => (out[e.location_id] ??= []).push({ value: e.id, label: e.code ? `${e.name} · ${e.code}` : e.name }));
   return out;
 }
 
@@ -1012,4 +1057,60 @@ export async function listOpsRequests(supabase: ServerClient, limit = 300): Prom
   return (reqs ?? [])
     .map((r) => ({ id: r.id, code: r.code, recipient: r.recipient_name, site: names.get(r.location_id) ?? "-", mrNo: r.mr_no, lines: byReq.get(r.id) ?? [] }))
     .filter((r) => r.lines.some((l) => l.outstanding > 0 || (r.mrNo && l.received < l.qty)));
+}
+
+// ---------------------------------------------------------------- stok vs pengajuan (revisi 2026-12-07)
+/**
+ * Bahan perbandingan stok untuk form, daftar, dan detail pengajuan (`lineStock` di apd-rules). Hanya staf K3: RLS
+ * Karyawan hanya membuka mutasi miliknya, jadi stok yang terbaca tidak bermakna.
+ */
+export async function getStockContext(supabase: ServerClient): Promise<StockCtx> {
+  const [items, warehouses, stock, { data: reqs, error }] = await Promise.all([
+    listApdItems(supabase),
+    listWarehouses(supabase),
+    getStockByWarehouse(supabase),
+    supabase.from("apd_requests").select("id, location_id").eq("status", "approved").limit(5000),
+  ]);
+  if (error) throw error;
+  const loc = new Map((reqs ?? []).map((r) => [r.id, r.location_id]));
+  const lines = await inChunks([...loc.keys()], (c) =>
+    supabase.from("apd_request_line_progress").select("request_id, type_id, item_id, size, outstanding").in("request_id", c).gt("outstanding", 0),
+  );
+  return {
+    items: items.map((i) => ({ id: i.id, code: i.code, name: i.name, typeId: i.typeId, size: i.size })),
+    warehouses: warehouses.map((w) => ({ id: w.id, name: w.name, locationId: w.locationId })),
+    stock,
+    reserved: lines.map((l) => ({
+      requestId: l.request_id!,
+      locationId: loc.get(l.request_id!) ?? "",
+      typeId: l.type_id!,
+      itemId: l.item_id,
+      size: l.size,
+      outstanding: l.outstanding ?? 0,
+    })),
+  };
+}
+
+/** Pengajuan terbuka per karyawan (draf s.d. disetujui yang belum terkirim penuh) + tanggal rencana kirim, untuk matriks APD Karyawan. */
+export type OpenPlan = { id: string; code: string; status: string; plannedOn: string | null };
+export async function listOpenPlans(supabase: ServerClient, site: SiteChoice): Promise<Map<string, OpenPlan[]>> {
+  let q = supabase
+    .from("apd_requests")
+    .select("id, code, status, planned_on, employee_id")
+    .in("status", ["draft", "pending_approval", "rejected", "approved"])
+    .not("employee_id", "is", null);
+  if (site) q = q.eq("location_id", site);
+  const { data, error } = await q.order("planned_on", { ascending: true, nullsFirst: false }).limit(5000);
+  if (error) throw error;
+  const approved = (data ?? []).filter((r) => r.status === "approved").map((r) => r.id);
+  const prog = await inChunks(approved, (c) => supabase.from("apd_request_progress").select("request_id, outstanding_total").in("request_id", c));
+  const done = new Set(prog.filter((p) => (p.outstanding_total ?? 0) <= 0).map((p) => p.request_id));
+  const out = new Map<string, OpenPlan[]>();
+  for (const r of data ?? []) {
+    if (done.has(r.id)) continue;
+    const arr = out.get(r.employee_id!) ?? [];
+    arr.push({ id: r.id, code: r.code, status: r.status, plannedOn: r.planned_on });
+    out.set(r.employee_id!, arr);
+  }
+  return out;
 }

@@ -275,7 +275,7 @@ export async function commitApdPopulationAction(formData: FormData): Promise<For
   refresh();
   revalidatePath("/manpower");
   return ok(
-    `Selesai: ${r.created} karyawan baru (NIK sementara APD-…), ${r.matched} sudah ada, ${r.sizes} ukuran, ${r.issues} riwayat. Tertaut otomatis: ${r.linked_moves} pengiriman & ${r.linked_requests} pengajuan lama.${r.skipped.length ? ` ${r.skipped.length} dilewati (nama ganda).` : ""}`,
+    `Selesai: ${r.created} karyawan baru (tanpa NRP), ${r.matched} sudah ada, ${r.sizes} ukuran, ${r.issues} riwayat. Tertaut otomatis: ${r.linked_moves} pengiriman & ${r.linked_requests} pengajuan lama.${r.skipped.length ? ` ${r.skipped.length} dilewati (nama ganda).` : ""}`,
     r,
   );
 }

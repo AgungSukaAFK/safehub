@@ -128,7 +128,7 @@ export default async function KejadianDetailPage({ params, searchParams }: PageP
         categories: masters.incidentCategories.map((c) => ({ value: c.value, label: c.label, isActive: c.isActive })),
         risks: masters.riskLevels.map((c) => ({ value: c.value, label: c.label, isActive: c.isActive })),
         riskMap: masterStatusMap(masters.riskLevels),
-        employees: (emps.data ?? []).map((e) => ({ value: e.id, label: e.name, description: `${e.code} · ${e.job_title}` })),
+        employees: (emps.data ?? []).map((e) => ({ value: e.id, label: e.name, description: e.code ? `${e.code} · ${e.job_title}` : e.job_title })),
       }}
       people={people.map((p) => ({ value: p.value, label: p.label, description: p.description }))}
       />

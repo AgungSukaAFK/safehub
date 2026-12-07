@@ -16,6 +16,7 @@ import { getEmployeeDetail, listCompetencies } from "@/lib/manpower";
 import { getEmployeeTrainings } from "@/lib/pelatihan";
 import { ATTENDANCE, TRAINING_STATUS } from "@/lib/pelatihan-rules";
 import { COMPETENCY_STATE, EMPLOYEE_STATUS, MCU_RESULT, PEOPLE_FIELD_LABELS } from "@/lib/people-rules";
+import { parseSiteParam } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 import { cn, isUuid } from "@/lib/utils";
 import { CertificateSheet, EmployeeSheet, EvidenceSheet, McuSheet, PermitSheet } from "../people-sheets";
@@ -47,14 +48,16 @@ export default async function EmployeePage({ params, searchParams }: PageProps<"
   const tab = TABS.find((t) => t.key === sp.tab)?.key ?? "ringkasan";
   const canMedical = access.functions.includes("hr") || access.functions.includes("hse");
   const supabase = await createClient();
-  const [e, comps, contractors, jt, trainings] = await Promise.all([
+  const [e, comps, contractors, jt, trainings, { sites }] = await Promise.all([
     getEmployeeDetail(supabase, id, canMedical),
     listCompetencies(supabase),
     getContractorOptions(supabase),
     supabase.from("position_requirements").select("job_title"),
     tab === "pelatihan" ? getEmployeeTrainings(supabase, id) : Promise.resolve([]),
+    parseSiteParam(sp, access),
   ]);
   if (!e) notFound();
+  const siteName = sites.find((s) => s.id === e.siteId)?.name ?? "-";
   const canManage = isAdmin || (!access.functions.includes("auditor") && (access.functions.includes("hr") || access.functions.includes("hse")));
   const canWriteMedical = canMedical && !access.functions.includes("auditor");
   const jobTitles = [...new Set([e.jobTitle, ...(jt.data ?? []).map((x) => x.job_title)])];
@@ -70,13 +73,14 @@ export default async function EmployeePage({ params, searchParams }: PageProps<"
             <StatusBadge value={e.status} map={EMPLOYEE_STATUS} />
           </span>
         }
-        description={`${e.code} · ${e.jobTitle}${e.department ? ` · ${e.department}` : ""}${e.contractorName ? ` · ${e.contractorName}` : ""}`}
+        description={`${e.code ?? "NIK belum ada"} · ${e.jobTitle} · ${siteName}${e.contractorName ? ` · ${e.contractorName}` : ""}`}
         actions={
           <>
             {canManage && (
               <EmployeeSheet
                 trigger={<Button variant="outline"><Pencil /> Ubah</Button>}
                 siteId={e.siteId}
+                sites={sites.map((s) => ({ value: s.id, label: s.name }))}
                 companyCode={e.companyCode}
                 employee={{ id: e.id, code: e.code, name: e.name, jobTitle: e.jobTitle, department: e.department, employment: e.employment, joinDate: e.joinDate, status: e.status, contractorId: e.contractorId }}
                 contractors={contractors}
@@ -100,9 +104,9 @@ export default async function EmployeePage({ params, searchParams }: PageProps<"
           <Content title="Data Karyawan" size="md">
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm">
               {[
-                ["NIK", e.code],
+                ["NIK", e.code ?? "-"],
                 ["Jabatan", e.jobTitle],
-                ["Section", e.department ?? "-"],
+                ["Site", siteName],
                 ["Hubungan kerja", e.employment],
                 ["Tanggal mulai", e.joinDate ? formatDate(e.joinDate) : "-"],
                 ["Perusahaan", e.contractorName ?? e.companyCode],

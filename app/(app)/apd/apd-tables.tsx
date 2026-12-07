@@ -18,6 +18,7 @@ import type { SelectOption } from "@/components/form/searchable-select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ApdType, ItemRow, MoveRow, OpsRequest, RequestRow, StockRow } from "@/lib/apd";
 import { FULFILLMENT, intervalText, MOVE_KIND, MR_STATE, mrState, REASON_LABELS, REQUEST_STATUS, SIZE_KIND_LABELS, type Reason } from "@/lib/apd-rules";
+import { StockInline } from "./pengajuan/stock-compare";
 import { formatDate, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { ApdItemSheet, ApdTypeSheet, VoidMoveButton } from "./apd-sheets";
@@ -90,11 +91,12 @@ const REQUEST_COLUMNS: Column<RequestRow>[] = [
           <Hl text={r.recipient} />
         )}
         <small className={muted}>
-          {r.jobTitle ? <Hl text={r.jobTitle} /> : r.source === "import" ? "Data lama Excel" : "-"} · {r.lines} jenis
+          {r.jobTitle ? <Hl text={r.jobTitle} /> : r.source === "import" ? "Data lama Excel" : "-"}
         </small>
       </>
     ),
   },
+  { id: "apd", label: "APD diminta & stok", className: "min-w-80", cell: (r) => <RequestItems r={r} /> },
   { id: "site", label: "Site", sort: "asc", className: "w-36", cell: (r) => r.site },
   { id: "alasan", label: "Alasan", className: "w-36", cell: (r) => REASON_LABELS[r.reason as Reason] ?? r.reason },
   {
@@ -104,6 +106,23 @@ const REQUEST_COLUMNS: Column<RequestRow>[] = [
     className: "w-28 whitespace-nowrap tabular-nums",
     cell: (r) =>
       r.requestedOn ? formatDate(r.requestedOn) : <span className="text-muted-foreground">{r.source === "import" ? "Tidak tercatat" : `Draf ${formatDate(r.createdAt)}`}</span>,
+  },
+  {
+    id: "rencana",
+    label: "Rencana kirim",
+    sort: "asc",
+    className: "w-32 whitespace-nowrap tabular-nums",
+    cell: (r) =>
+      r.plannedOn ? (
+        <>
+          {formatDate(r.plannedOn)}
+          {r.planLateDays != null && r.planLateDays > 0 && (
+            <small className="block text-xs font-medium text-red-700 dark:text-red-400">Lewat {formatNumber(r.planLateDays)} hari</small>
+          )}
+        </>
+      ) : (
+        <span className="text-muted-foreground">-</span>
+      ),
   },
   {
     id: "status",
@@ -150,6 +169,44 @@ const REQUEST_COLUMNS: Column<RequestRow>[] = [
   },
 ];
 
+/**
+ * APD diminta + stok gudang per baris. Satu jenis = satu baris ringkas; lebih dari satu = panel rincian yang selalu
+ * terbuka (tidak bisa dilipat), diawali ringkasan jumlah jenis & yang stoknya kurang.
+ */
+function RequestItems({ r }: { r: RequestRow }) {
+  if (!r.items.length) return <span className="text-muted-foreground">-</span>;
+  const withStock = r.items.filter((l) => l.stock);
+  const short = withStock.filter((l) => l.stock!.state === "short" || l.stock!.state === "empty").length;
+  const row = (l: RequestRow["items"][number]) => (
+    <>
+      <span className="min-w-0">
+        <span className="font-medium">{l.typeName}</span>
+        {(l.size || l.itemCode) && <span className="text-muted-foreground"> · {[l.size, l.itemCode].filter(Boolean).join(" · ")}</span>}
+        <span className="text-muted-foreground tabular-nums"> ×{formatNumber(l.qty)}</span>
+      </span>
+      {l.stock && <StockInline s={l.stock} />}
+    </>
+  );
+  if (r.items.length === 1) return <div className="flex flex-col gap-0.5 text-xs">{row(r.items[0])}</div>;
+  return (
+    <div className="overflow-hidden rounded-md border text-xs">
+      <p className="flex items-center justify-between gap-2 border-b bg-muted/50 px-2 py-1 text-muted-foreground">
+        <span>{r.items.length} jenis APD · {formatNumber(r.qtyTotal)} unit</span>
+        {withStock.length > 0 && (
+          <span className={cn("font-medium", short ? "text-amber-700 dark:text-amber-400" : "text-emerald-700 dark:text-emerald-400")}>
+            {short ? `${short} stok kurang` : "Stok cukup"}
+          </span>
+        )}
+      </p>
+      <ul className="divide-y">
+        {r.items.map((l) => (
+          <li key={l.id} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 px-2 py-1">{row(l)}</li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 export function RequestsTable({
   rows,
   page,
@@ -180,7 +237,7 @@ export function RequestsTable({
         </Link>
       }
       filtered={filtered}
-      className="min-w-[1180px]"
+      className="min-w-[1480px]"
       actions={(r) => {
         const approved = r.status === "approved";
         const editable = r.source === "app" && ["draft", "rejected"].includes(r.status);

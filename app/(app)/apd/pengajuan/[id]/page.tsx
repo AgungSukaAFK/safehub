@@ -8,16 +8,31 @@ import { StatusBadge } from "@/components/detail/status-badge";
 import { Content } from "@/components/list/content";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { getRequestDetail, getStockByWarehouse, listApdItems, listOpsRequests, listWarehouses, type OpsRequest } from "@/lib/apd";
-import { APD_REQUEST_FIELD_LABELS, FULFILLMENT, MR_STATE, mrState, needsDeduction, REASON_LABELS, REQUEST_STATUS, type Reason } from "@/lib/apd-rules";
+import { getRequestDetail, getStockByWarehouse, getStockContext, listApdItems, listOpsRequests, listWarehouses, type OpsRequest } from "@/lib/apd";
+import {
+  APD_REQUEST_FIELD_LABELS,
+  EVIDENCE_HINTS,
+  FULFILLMENT,
+  LINE_STOCK_STATE,
+  lineStock,
+  MR_STATE,
+  mrState,
+  needsDeduction,
+  needsEvidence,
+  REASON_LABELS,
+  REQUEST_STATUS,
+  type Reason,
+} from "@/lib/apd-rules";
 import { currentTurn } from "@/lib/approval-types";
 import { requireAccess } from "@/lib/auth";
 import { getCompanies } from "@/lib/companies";
-import { formatDate, formatNumber } from "@/lib/format";
+import { daysBetween } from "@/lib/expiry";
+import { formatDate, formatNumber, todayWib } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { cn, isUuid } from "@/lib/utils";
 import { ObservasiFiles } from "../../../observasi/[id]/observasi-files";
 import { MrButton, RequestMovesSheet } from "../../ops-sheets";
+import { ItemBreakdown } from "../stock-compare";
 import { CancelButton, DecideButtons, EvidenceUpload, PrintBeritaAcara, SubmitButton, WithdrawButton } from "./request-controls";
 
 export async function generateMetadata({ params }: PageProps<"/apd/pengajuan/[id]">): Promise<Metadata> {
@@ -50,13 +65,23 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
   const ms = mrState(r.mrNo, received, qtyTotal);
   const canReceive = canManage && approved && !!r.mrNo && ms !== "full";
   const ops = canFulfill || canReceive;
-  const [company, items, warehouses, opsReqs, stock] = await Promise.all([
+  // stok gudang vs APD diminta: staf K3, selama pengajuan masih perlu dipenuhi
+  const staff = isAdmin || access.functions.some((f) => f !== "karyawan");
+  const stillOpen = ["draft", "pending_approval", "rejected"].includes(r.status) || (approved && r.lines.some((l) => l.outstanding > 0));
+  const showStock = staff && stillOpen;
+  const [company, items, warehouses, opsReqs, stock, stockCtx] = await Promise.all([
     getCompanies().then((cs) => cs.find((c) => c.code === r.companyCode) ?? null),
     ops ? listApdItems(supabase) : Promise.resolve([]),
     ops ? listWarehouses(supabase) : Promise.resolve([]),
     ops ? listOpsRequests(supabase) : Promise.resolve([] as OpsRequest[]),
     ops ? getStockByWarehouse(supabase) : Promise.resolve({} as Record<string, number>),
+    showStock ? getStockContext(supabase) : Promise.resolve(null),
   ]);
+  const lineStocks = new Map(
+    stockCtx ? r.lines.map((l) => [l.id, lineStock(stockCtx, r, { typeId: l.typeId, itemId: l.itemId, size: l.size, need: approved ? l.outstanding : l.qty })]) : [],
+  );
+  const stockScope = lineStocks.values().next().value?.scope ?? null;
+  const planLate = stillOpen && r.plannedOn ? daysBetween(r.plannedOn, todayWib()) : 0;
   const opsProps = {
     requests: opsReqs.filter((x) => x.id === r.id),
     items: items.filter((i) => i.isActive).map((i) => ({ id: i.id, code: i.code, name: i.name, typeId: i.typeId, size: i.size, uom: i.uom })),
@@ -114,6 +139,17 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
                 ["Karyawan", r.employeeId ? <Link key="e" href={`/manpower/${r.employeeId}`} className="underline underline-offset-2">{r.recipient}</Link> : r.recipient],
                 ["Lokasi kerja", r.site],
                 ["Alasan", `${REASON_LABELS[r.reason as Reason] ?? r.reason}${r.negligence ? " (kelalaian)" : ""}`],
+                [
+                  "Rencana kirim",
+                  r.plannedOn ? (
+                    <span key="plan">
+                      {formatDate(r.plannedOn)}
+                      {planLate > 0 && <small className="block text-xs font-medium text-red-700 dark:text-red-400">Lewat {formatNumber(planLate)} hari</small>}
+                    </span>
+                  ) : (
+                    "-"
+                  ),
+                ],
                 ["Terakhir dapat APD", r.lastReceivedOn ? formatDate(r.lastReceivedOn) : "-"],
                 ["Tgl kehilangan / kerusakan", r.incidentOn ? formatDate(r.incidentOn) : "-"],
                 ["No MR", r.mrNo ? <span key="mr">{r.mrNo} <StatusBadge value={ms} map={MR_STATE} className="ml-1" /></span> : approved ? "Belum dilengkapi" : "-"],
@@ -123,7 +159,7 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
               ].map(([k, v]) => (
                 <div key={k as string}><dt className="text-xs text-muted-foreground">{k}</dt><dd className="font-medium">{v}</dd></div>
               ))}
-              {r.explanation && <div className="col-span-full"><dt className="text-xs text-muted-foreground">Penjelasan pergantian APD</dt><dd className="whitespace-pre-wrap">{r.explanation}</dd></div>}
+              {r.explanation && <div className="col-span-full"><dt className="text-xs text-muted-foreground">Alasan / penjelasan pergantian APD</dt><dd className="whitespace-pre-wrap">{r.explanation}</dd></div>}
             </dl>
             {deduction && (
               <p className={cn("mt-4 rounded-lg border p-3 text-sm", r.deductionAck ? "border-primary/30 bg-primary/5" : "border-amber-300 bg-amber-50 dark:border-amber-900 dark:bg-amber-950/40")}>
@@ -132,45 +168,11 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
             )}
           </Content>
 
-          <Content
-            title="APD Diminta & Pemenuhan"
-            description={r.status === "approved" ? `${totalOs > 0 ? `${formatNumber(totalOs)} unit belum dikirim` : "Semua sudah dikirim"}${r.leadDays !== null ? ` · lead time ${r.leadDays} hari` : ""}` : "Pengiriman dicatat gudang setelah disetujui."}
-          >
-            <div className="overflow-x-auto rounded-lg border">
-              <table className="w-full min-w-[640px] text-sm">
-                <thead className="bg-muted/40 text-xs text-muted-foreground">
-                  <tr>{["Jenis APD", "Ukuran", "Qty", "Diterima MR", "Terkirim", "OS"].map((h, i) => <th key={i} scope="col" className={cn("px-3 py-2 font-medium", i >= 2 ? "text-right" : "text-left")}>{h}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {r.lines.map((l) => (
-                    <tr key={l.id} className="border-t">
-                      <td className="px-3 py-2 font-medium">{l.typeName}{l.itemLabel && <small className="block text-xs font-normal text-muted-foreground">{l.itemLabel}</small>}{l.note && <small className="block text-xs font-normal text-muted-foreground">{l.note}</small>}</td>
-                      <td className="px-3 py-2">{l.size ?? "-"}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{l.qty}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{r.mrNo ? l.received : "-"}</td>
-                      <td className="px-3 py-2 text-right tabular-nums">{l.supplied}{l.lastSupplyOn && <small className="block text-xs text-muted-foreground">{formatDate(l.lastSupplyOn)}</small>}</td>
-                      <td className={cn("px-3 py-2 text-right tabular-nums", approved && l.outstanding > 0 && "font-semibold text-amber-700 dark:text-amber-400")}>{approved ? l.outstanding : "-"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            {r.moves.length > 0 && (
-              <ul className="mt-3 divide-y rounded-lg border text-sm">
-                {r.moves.map((m) => (
-                  <li key={m.id} className={cn("flex flex-wrap items-center justify-between gap-2 px-3 py-2", m.voidedAt && "text-muted-foreground line-through")}>
-                    <span>{formatDate(m.movedOn)} · <strong className="text-xs font-semibold">{m.kind === "in" ? "Diterima (MR)" : "Dikirim"}</strong> · <span className="font-mono text-xs">{m.itemCode}</span> {m.itemName} × {m.qty}</span>
-                    <small className="text-xs text-muted-foreground">{[m.refNo && `${m.kind === "in" ? "Ref" : "BAST"} ${m.refNo}`, m.pic, m.warehouse].filter(Boolean).join(" · ")}</small>
-                  </li>
-                ))}
-              </ul>
-            )}
-          </Content>
         </div>
 
         {r.source === "app" && (
           <aside className="flex min-w-0 flex-col gap-4">
-            <Content title="Foto Bukti" description={r.reason === "damaged" ? "Wajib minimal satu foto APD yang rusak (Matrix APD)." : "Opsional."}>
+            <Content title="Foto Bukti" description={needsEvidence(r.reason) ? `Wajib minimal satu foto. ${EVIDENCE_HINTS[r.reason as Reason] ?? ""}` : "Opsional untuk karyawan baru."}>
               <ObservasiFiles files={r.files} />
               {editable && <div className="mt-3"><EvidenceUpload id={r.id} /></div>}
             </Content>
@@ -186,6 +188,75 @@ export default async function ApdRequestDetailPage({ params }: PageProps<"/apd/p
           </aside>
         )}
       </div>
+      <Content
+        title={showStock ? "APD Diminta vs Stok Gudang" : "APD Diminta & Pemenuhan"}
+        description={[
+          r.status === "approved"
+            ? `${totalOs > 0 ? `${formatNumber(totalOs)} unit belum dikirim` : "Semua sudah dikirim"}${r.leadDays !== null ? ` · lead time ${r.leadDays} hari` : ""}`
+            : "Pengiriman dicatat gudang setelah disetujui.",
+          showStock && stockScope ? `Stok: ${stockScope}. Dipesan lain = sisa kirim pengajuan lain yang sudah disetujui.` : null,
+        ]
+          .filter(Boolean)
+          .join(" ")}
+      >
+        <div className="overflow-x-auto rounded-lg border">
+          <table className={cn("w-full text-sm", showStock ? "min-w-[1040px]" : "min-w-[640px]")}>
+            <thead className="text-xs text-muted-foreground">
+              {showStock && (
+                <tr className="border-b">
+                  <th scope="colgroup" colSpan={6} className="bg-muted/40 px-3 py-1.5 text-left font-semibold text-foreground">Pengajuan</th>
+                  <th scope="colgroup" colSpan={5} className="border-l-2 border-primary/30 bg-primary/5 px-3 py-1.5 text-left font-semibold text-foreground">Stok gudang</th>
+                </tr>
+              )}
+              <tr>
+                {["Jenis APD", "Ukuran", "Qty", "Diterima MR", "Terkirim", "OS"].map((h, i) => (
+                  <th key={h} scope="col" className={cn("bg-muted/40 px-3 py-2 font-medium", i >= 2 ? "text-right" : "text-left")}>{h}</th>
+                ))}
+                {showStock &&
+                  ["Stok", "Dipesan lain", "Sisa", "Status", "Barang gudang"].map((h, i) => (
+                    <th key={h} scope="col" className={cn("bg-primary/5 px-3 py-2 font-medium", i === 0 && "border-l-2 border-primary/30", i < 3 ? "text-right" : "text-left")}>{h}</th>
+                  ))}
+              </tr>
+            </thead>
+            <tbody>
+              {r.lines.map((l) => {
+                const s = lineStocks.get(l.id);
+                return (
+                  <tr key={l.id} className="border-t align-top">
+                    <td className="px-3 py-2 font-medium">{l.typeName}{l.itemLabel && <small className="block text-xs font-normal text-muted-foreground">{l.itemLabel}</small>}{l.note && <small className="block text-xs font-normal text-muted-foreground">{l.note}</small>}</td>
+                    <td className="px-3 py-2">{l.size ?? "-"}</td>
+                    <td className="px-3 py-2 text-right font-semibold tabular-nums">{l.qty}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{r.mrNo ? l.received : "-"}</td>
+                    <td className="px-3 py-2 text-right tabular-nums">{l.supplied}{l.lastSupplyOn && <small className="block text-xs text-muted-foreground">{formatDate(l.lastSupplyOn)}</small>}</td>
+                    <td className={cn("px-3 py-2 text-right tabular-nums", approved && l.outstanding > 0 && "font-semibold text-amber-700 dark:text-amber-400")}>{approved ? l.outstanding : "-"}</td>
+                    {showStock && s && (
+                      <>
+                        <td className="border-l-2 border-primary/30 bg-primary/[0.02] px-3 py-2 text-right font-semibold tabular-nums">{formatNumber(s.stock)}</td>
+                        <td className="bg-primary/[0.02] px-3 py-2 text-right tabular-nums text-muted-foreground">{formatNumber(s.reserved)}</td>
+                        <td className={cn("bg-primary/[0.02] px-3 py-2 text-right font-semibold tabular-nums", s.after < 0 && "text-red-700 dark:text-red-400")} title="Stok − dipesan lain − kebutuhan baris ini">
+                          {formatNumber(s.after)}
+                        </td>
+                        <td className="bg-primary/[0.02] px-3 py-2"><StatusBadge value={s.state} map={LINE_STOCK_STATE} /></td>
+                        <td className="bg-primary/[0.02] px-3 py-2"><ItemBreakdown s={s} max={3} /></td>
+                      </>
+                    )}
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+        {r.moves.length > 0 && (
+          <ul className="mt-3 divide-y rounded-lg border text-sm">
+            {r.moves.map((m) => (
+              <li key={m.id} className={cn("flex flex-wrap items-center justify-between gap-2 px-3 py-2", m.voidedAt && "text-muted-foreground line-through")}>
+                <span>{formatDate(m.movedOn)} · <strong className="text-xs font-semibold">{m.kind === "in" ? "Diterima (MR)" : "Dikirim"}</strong> · <span className="font-mono text-xs">{m.itemCode}</span> {m.itemName} × {m.qty}</span>
+                <small className="text-xs text-muted-foreground">{[m.refNo && `${m.kind === "in" ? "Ref" : "BAST"} ${m.refNo}`, m.pic, m.warehouse].filter(Boolean).join(" · ")}</small>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Content>
     </>
   );
 }

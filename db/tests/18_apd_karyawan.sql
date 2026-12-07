@@ -19,9 +19,9 @@ select zz_test.expect_error('E1b site belum dipetakan ditolak',
   format($q$select __APP__.apd_import_population('GMI', '{}'::jsonb, %L::jsonb)$q$, :'pop'), 'P0001', '%MIFA%');
 select __APP__.apd_import_population('GMI', jsonb_build_object('MIFA', :'site'), :'pop'::jsonb) as r1 \gset
 reset role;
-select zz_test.check('E2a dua karyawan baru (NIK sementara APD-NNNN, jabatan kosong = Belum diisi), Rudi dicocokkan',
+select zz_test.check('E2a dua karyawan baru (tanpa NRP sejak 30, jabatan kosong = Belum diisi), Rudi dicocokkan',
   (:'r1'::jsonb ->> 'created')::int = 2 and (:'r1'::jsonb ->> 'matched')::int = 1
-  and (select count(*) from __APP__.employees where code ~ '^APD-\d{4}$') = 2
+  and (select count(*) from __APP__.employees where code is null) = 2
   and exists (select 1 from __APP__.employees where name = 'Karyawan Baru Populasi' and job_title = 'Belum diisi')
   and exists (select 1 from __APP__.employees where name = 'Pekerja Uji'));
 select zz_test.check('E2b ukuran & riwayat awal tersimpan; jatuh tempo karyawan baru terhitung dari riwayat',
@@ -39,7 +39,7 @@ set role authenticated;
 select __APP__.apd_import_population('GMI', jsonb_build_object('MIFA', :'site'), :'pop'::jsonb) as r2 \gset
 select zz_test.check('E3a impor ulang idempoten: tidak ada karyawan/riwayat baru',
   (:'r2'::jsonb ->> 'created')::int = 0 and (:'r2'::jsonb ->> 'matched')::int = 3 and (:'r2'::jsonb ->> 'issues')::int = 0
-  and (select count(*) from __APP__.employees where code ~ '^APD-\d{4}$') = 2);
+  and (select count(*) from __APP__.employees where code is null) = 2);
 select zz_test.check('E3b tidak ada sisa nama data lama yang belum tertaut', not exists (select 1 from __APP__.apd_unlinked('GMI')));
 select zz_test.expect_error('E3c tautan manual tanpa data lama ditolak',
   format($q$select __APP__.apd_link_recipient('Orang Lain', %L, (select id from __APP__.employees where name = 'Rudi Hartono'))$q$, :'site'), 'P0001', '%Tidak ada data lama%');

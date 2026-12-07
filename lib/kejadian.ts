@@ -447,7 +447,7 @@ export async function getKejadianDetail(supabase: ServerClient, id: string, opts
     overtime: d.overtime,
     activity: d.activity,
     occupational: d.occupational,
-    victim: victimRow ? { id: victimRow.id, code: victimRow.code, name: victimRow.name, jobTitle: victimRow.job_title, department: victimRow.department, joinDate: victimRow.join_date } : null,
+    victim: victimRow ? { id: victimRow.id, code: victimRow.code ?? "-", name: victimRow.name, jobTitle: victimRow.job_title, department: victimRow.department, joinDate: victimRow.join_date } : null,
     status: d.status as IncidentStatus,
     returnNote: d.return_note,
     returnedAt: d.returned_at,

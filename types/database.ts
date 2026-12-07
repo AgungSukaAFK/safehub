@@ -262,14 +262,14 @@ isOneToOne: false
                   ]
                 },"apd_issue_history": {
                   Row: {
-                    "created_at": string,"employee_id": string,"id": string,"issued_on": string,"note": string | null,"qty": number | null,"size": string | null,"type_id": string
+                    "created_at": string,"employee_id": string,"id": string,"issued_on": string,"note": string | null,"qty": number | null,"size": string | null,"type_id": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"employee_id": string,"id"?: string,"issued_on": string,"note"?: string | null,"qty"?: number | null,"size"?: string | null,"type_id": string
+                    "created_at"?: string,"employee_id": string,"id"?: string,"issued_on": string,"note"?: string | null,"qty"?: number | null,"size"?: string | null,"type_id": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"employee_id"?: string,"id"?: string,"issued_on"?: string,"note"?: string | null,"qty"?: number | null,"size"?: string | null,"type_id"?: string
+                    "created_at"?: string,"employee_id"?: string,"id"?: string,"issued_on"?: string,"note"?: string | null,"qty"?: number | null,"size"?: string | null,"type_id"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     {
@@ -285,6 +285,20 @@ isOneToOne: false
       referencedRelation: "apd_types"
       referencedColumns: ["id"]
     }
+                  ]
+                },"apd_issue_history_logs": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"at": string,"changes": Json | null,"id": number,"note": string | null,"record_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"at"?: string,"changes"?: Json | null,"id"?: never,"note"?: string | null,"record_id": string
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"at"?: string,"changes"?: Json | null,"id"?: never,"note"?: string | null,"record_id"?: string
+                  }
+                  Relationships: [
+                    
                   ]
                 },"apd_items": {
                   Row: {
@@ -2614,6 +2628,12 @@ isOneToOne: false
 "apd_item_save":
 { Args: { "p": Json,"p_id": string }; Returns: Json
                            },
+"apd_issue_history_delete":
+{ Args: { "p_id": string,"p_reason": string }; Returns: Json
+                           },
+"apd_issue_history_save":
+{ Args: { "p": Json,"p_id": string }; Returns: Json
+                           },
 "apd_line_received":
 { Args: { "p_line": string }; Returns: number
                            },
@@ -2631,6 +2651,9 @@ isOneToOne: false
                            },
 "apd_move_void":
 { Args: { "p_id": string,"p_reason": string }; Returns: Json
+                           },
+"apd_move_update":
+{ Args: { "p": Json,"p_id": string }; Returns: Json
                            },
 "apd_my_employees":
 { Args: Record<PropertyKey, never>; Returns: {
@@ -2662,6 +2685,9 @@ isOneToOne: false
 "apd_request_moves":
 { Args: { "p": Json,"p_kind": string }; Returns: Json
                            },
+"apd_request_amend":
+{ Args: { "p": Json,"p_id": string }; Returns: Json
+                           },
 "apd_request_on_approval":
 { Args: { "p_id": string,"p_outcome": string }; Returns: undefined
                            },
@@ -2679,6 +2705,9 @@ isOneToOne: false
                            },
 "apd_size_set":
 { Args: { "p_employee": string,"p_size": string,"p_type": string }; Returns: Json
+                           },
+"apd_sizes_save":
+{ Args: { "p": Json,"p_employee": string }; Returns: Json
                            },
 "apd_stock_by_warehouse":
 { Args: Record<PropertyKey, never>; Returns: {

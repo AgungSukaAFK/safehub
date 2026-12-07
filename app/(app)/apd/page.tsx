@@ -84,7 +84,7 @@ import { ApdListShell, ItemsTable, MovesTable, RequestsTable, StockTable, TypesT
 import { parseSiteParam } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
 import { cn } from "@/lib/utils";
-import { ApdItemSheet, ApdTypeSheet, MoveSheet } from "./apd-sheets";
+import { ApdItemSheet, ApdTypeSheet, MoveSheet, type MoveEditOptions } from "./apd-sheets";
 import { FullExportButton } from "./full-export-button";
 import { RequestMovesSheet, type OpsItem, type OpsWarehouse } from "./ops-sheets";
 
@@ -155,7 +155,26 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
       {tab === "ringkasan" && <SummaryTab supabase={supabase} site={siteId} siteLabel={label} />}
       {tab === "pengajuan" && <RequestsTab supabase={supabase} sp={sp} site={siteId} siteLabel={label} canManage={canManage} ops={ops$} />}
       {tab === "stok" && <StockTab supabase={supabase} sp={sp} warehouses={allWarehouses} types={types} />}
-      {tab === "mutasi" && <MovesTab supabase={supabase} sp={sp} site={siteId} canManage={canManage} items={items} warehouses={allWarehouses} />}
+      {tab === "mutasi" && (
+        <MovesTab
+          supabase={supabase}
+          sp={sp}
+          site={siteId}
+          canManage={canManage}
+          items={items}
+          warehouses={allWarehouses}
+          editOptions={
+            canManage
+              ? {
+                  warehouses: allWarehouses.map((w) => ({ id: w.id, name: w.name, isActive: w.isActive })),
+                  items: items.map((i) => ({ id: i.id, code: i.code, name: i.name, typeId: i.typeId, isActive: i.isActive })),
+                  employees: empOptions,
+                  sites: siteOptions,
+                }
+              : undefined
+          }
+        />
+      )}
       {tab === "karyawan" && <HoldingsTab supabase={supabase} sp={sp} site={siteId} types={types} siteNames={Object.fromEntries(sites.map((s) => [s.id, s.name]))} />}
       {tab === "periodik" && <TypesTab sp={sp} types={types} canPolicy={canPolicy} />}
       {tab === "barang" && <ItemsTab sp={sp} items={items} types={types} typeOptions={typeOptions} canManage={canManage} />}
@@ -303,7 +322,7 @@ function DueList({ rows, title, description, empty, status }: { rows: HoldingRow
           {shown.map((e) => (
             <li key={e.id} className="flex flex-wrap items-start gap-x-3 gap-y-1.5 px-5 py-2.5">
               <div className="min-w-0 flex-1">
-                <Link href={`/manpower/${e.id}`} className="font-medium underline underline-offset-2">{e.name}</Link>
+                <Link href={`/apd/karyawan/${e.id}`} className="font-medium underline underline-offset-2">{e.name}</Link>
                 <small className="block truncate text-xs text-muted-foreground">{e.code ? `${e.code} · ${e.jobTitle}` : e.jobTitle}</small>
                 <span className="mt-1 flex flex-wrap gap-1">
                   {e.items.map((h) => (
@@ -414,7 +433,23 @@ async function StockTab({ supabase, sp, warehouses, types }: { supabase: Supa; s
   );
 }
 
-async function MovesTab({ supabase, sp, site, canManage, items, warehouses }: { supabase: Supa; sp: SearchParams; site: string | null; canManage: boolean; items: ApdItem[]; warehouses: Warehouse[] }) {
+async function MovesTab({
+  supabase,
+  sp,
+  site,
+  canManage,
+  items,
+  warehouses,
+  editOptions,
+}: {
+  supabase: Supa;
+  sp: SearchParams;
+  site: string | null;
+  canManage: boolean;
+  items: ApdItem[];
+  warehouses: Warehouse[];
+  editOptions?: MoveEditOptions;
+}) {
   const p = parseMoveParams(sp);
   const { rows, total, page, size } = await pageMoves(supabase, p, site);
   const itemNames = new Map(items.map((i) => [i.id, `${i.code} · ${i.name}`]));
@@ -442,7 +477,7 @@ async function MovesTab({ supabase, sp, site, canManage, items, warehouses }: { 
         exportTab="mutasi"
         itemLabel="transaksi"
       >
-        <MovesTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} canManage={canManage} />
+        <MovesTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} canManage={canManage} editOptions={editOptions} />
       </ApdListShell>
     </Content>
   );
@@ -539,7 +574,7 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
                   <tr key={e.id} className="group">
                     <td className="sticky left-0 z-10 w-9 border-t bg-card px-2 py-1.5 tabular-nums group-hover:bg-muted">{offset + i + 1}</td>
                     <td className="sticky left-9 z-10 border-t border-r bg-card px-2 py-1.5 group-hover:bg-muted">
-                      <Link href={`/manpower/${e.id}`} className="font-medium underline underline-offset-2"><Hl text={e.name} /></Link>
+                      <Link href={`/apd/karyawan/${e.id}`} className="font-medium underline underline-offset-2"><Hl text={e.name} /></Link>
                       <small className="block text-[11px] text-muted-foreground">{e.code ? <Hl text={e.code} /> : "NRP belum ada"}</small>
                     </td>
                     <td className="border-t px-2 py-1.5 whitespace-nowrap">{e.site}</td>

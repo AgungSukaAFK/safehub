@@ -7,10 +7,11 @@ import { QuickSheet } from "@/components/form/quick-sheet";
 import type { SelectOption } from "@/components/form/searchable-select";
 import { Textarea } from "@/components/ui/textarea";
 import { MOVE_KIND, MOVE_KINDS, SIZE_KIND_LABELS, SIZE_KINDS } from "@/lib/apd-rules";
-import { todayWib } from "@/lib/format";
+import { formatDate, todayWib } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { useRouter } from "next/navigation";
-import { saveApdItemAction, saveApdTypeAction, saveMoveAction, voidMoveAction } from "./actions";
+import type { MoveRow } from "@/lib/apd";
+import { saveApdItemAction, saveApdTypeAction, saveMoveAction, updateMoveAction, voidMoveAction } from "./actions";
 
 const YES_NO: SelectOption[] = [
   { value: "true", label: "Ya" },
@@ -138,6 +139,75 @@ export function MoveSheet({
       ]}
       initial={{ kind: forLine ? "out" : defaultKind, warehouse_id: defaultWarehouse ?? (warehouses.length === 1 ? warehouses[0].value : ""), moved_on: todayWib() }}
       onSubmit={(v) => saveMoveAction({ ...v, kind: forLine ? "out" : v.kind, request_line_id: lineId ?? null })}
+    />
+  );
+}
+
+/** Pilihan untuk sheet edit transaksi (semua gudang/barang; yang nonaktif hanya muncul bila sedang dipakai baris itu). */
+export type MoveEditOptions = {
+  warehouses: { id: string; name: string; isActive: boolean }[];
+  items: { id: string; code: string; name: string; typeId: string; isActive: boolean }[];
+  employees: SelectOption[];
+  sites: SelectOption[];
+};
+
+/**
+ * Edit transaksi In / Out (apd_move_update). Jenis transaksi tetap; pengiriman pengajuan: barang hanya sejenis, penerima tetap.
+ * Stok gudang lama & baru dicek ulang di DB (total akhir tidak boleh minus); nilai lama/baru + alasan masuk Riwayat.
+ */
+export function MoveEditSheet({ trigger, move, options }: { trigger: ReactElement; move: MoveRow; options: MoveEditOptions }) {
+  const linked = !!move.requestLineId;
+  const kind = move.kind as (typeof MOVE_KINDS)[number];
+  const typeOf = options.items.find((i) => i.id === move.itemId)?.typeId;
+  const items = options.items
+    .filter((i) => i.id === move.itemId || (i.isActive && (!linked || i.typeId === typeOf)))
+    .map((i) => ({ value: i.id, label: `${i.code} · ${i.name}${i.isActive ? "" : " (nonaktif)"}` }));
+  const warehouses = options.warehouses
+    .filter((w) => w.isActive || w.id === move.warehouseId)
+    .map((w) => ({ value: w.id, label: w.isActive ? w.name : `${w.name} (nonaktif)` }));
+  const recipientEditable = !linked && (kind === "out" || kind === "return");
+  const label = MOVE_KIND[kind]?.label ?? kind;
+  return (
+    <QuickSheet
+      trigger={trigger}
+      eyebrow={`Ubah transaksi ${label}`}
+      title={`${move.itemCode} · ${formatDate(move.movedOn)}`}
+      description={
+        linked
+          ? `Bagian dari pengajuan ${move.requestCode ?? ""}: barang hanya sejenis, penerima tetap, jumlah tidak boleh melebihi sisa pengajuan. Stok gudang dicek ulang. Untuk mengganti jenis transaksi, batalkan lalu catat ulang.`
+          : "Jenis transaksi tidak bisa diubah (batalkan lalu catat ulang). Stok gudang lama dan baru dicek ulang: perubahan yang membuat stok minus ditolak. Nilai lama, nilai baru, dan alasan masuk Riwayat."
+      }
+      submitLabel="Simpan perubahan"
+      fields={[
+        { name: "warehouse_id", label: "Gudang", type: "select", options: warehouses, required: true },
+        { name: "item_id", label: "Barang", type: "select", options: items, required: true },
+        { name: "qty", label: "Jumlah", type: "number", required: true, hint: kind === "adjust" ? "Angka negatif untuk mengurangi stok." : undefined },
+        { name: "moved_on", label: "Tanggal", type: "date", required: true },
+        { name: "ref_no", label: "No referensi", maxLength: 60 },
+        { name: "pic", label: "PIC", maxLength: 120 },
+        ...(recipientEditable
+          ? [
+              { name: "employee_id", label: "Karyawan", type: "select" as const, options: options.employees, hint: "Kosongkan bila penerima bukan karyawan terdaftar." },
+              { name: "recipient_name", label: "Nama penerima", maxLength: 120, show: (v: Record<string, string>) => kind === "out" && !v.employee_id },
+            ]
+          : []),
+        ...(kind === "out" ? [{ name: "dest_location_id", label: "Site tujuan", type: "select" as const, options: options.sites, hint: "Kosongkan untuk memakai site karyawan." }] : []),
+        { name: "note", label: "Catatan", type: "textarea", maxLength: 500, hint: kind === "adjust" ? "Wajib (min. 10 karakter) untuk penyesuaian." : undefined },
+        { name: "reason", label: "Alasan perubahan", type: "textarea", required: true, maxLength: 500, placeholder: "mis. jumlah salah ketik, seharusnya 4", hint: "Minimal 10 karakter. Tercatat di Riwayat." },
+      ]}
+      initial={{
+        warehouse_id: move.warehouseId,
+        item_id: move.itemId,
+        qty: move.qty,
+        moved_on: move.movedOn,
+        ref_no: move.refNo,
+        pic: move.pic,
+        employee_id: move.employeeId,
+        recipient_name: move.employeeId ? "" : move.recipient,
+        dest_location_id: move.destLocationId,
+        note: move.note,
+      }}
+      onSubmit={(v) => updateMoveAction(move.id, { ...v, kind, linked })}
     />
   );
 }

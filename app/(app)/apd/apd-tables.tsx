@@ -5,7 +5,8 @@
 // filter tidak keluar dari tab.
 import type { ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, MoreHorizontal, Pencil, Truck } from "lucide-react";
+import { ArrowDownToLine, History, MoreHorizontal, Pencil, Truck } from "lucide-react";
+import { ActivityLogDialog } from "@/components/detail/activity-log-dialog";
 import { StatusBadge } from "@/components/detail/status-badge";
 import { DataTable, type Column } from "@/components/list/data-table";
 import { ExcelDownloadMenu } from "@/components/list/excel-download-menu";
@@ -18,11 +19,11 @@ import { TablePaginationFooter } from "@/components/list/table-pagination-footer
 import type { SelectOption } from "@/components/form/searchable-select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ApdType, ItemRow, MoveRow, OpsRequest, RequestRow, StockRow } from "@/lib/apd";
-import { FULFILLMENT, intervalText, MOVE_KIND, MR_STATE, mrState, REASON_LABELS, REQUEST_STATUS, SIZE_KIND_LABELS, type Reason } from "@/lib/apd-rules";
+import { APD_MOVE_FIELD_LABELS, FULFILLMENT, intervalText, MOVE_KIND, MR_STATE, mrState, REASON_LABELS, REQUEST_STATUS, SIZE_KIND_LABELS, type Reason } from "@/lib/apd-rules";
 import { formatDate, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { countApdExportAction } from "./actions";
-import { ApdItemSheet, ApdTypeSheet, VoidMoveButton } from "./apd-sheets";
+import { ApdItemSheet, ApdTypeSheet, MoveEditSheet, VoidMoveButton, type MoveEditOptions } from "./apd-sheets";
 import { MrButton, RequestMovesSheet, type OpsItem, type OpsWarehouse } from "./ops-sheets";
 
 const muted = "block text-xs text-muted-foreground";
@@ -405,7 +406,21 @@ const MOVE_COLUMNS: Column<MoveRow>[] = [
   },
 ];
 
-export function MovesTable({ rows, page, size, filtered, canManage }: { rows: MoveRow[]; page: number; size: number; filtered: boolean; canManage: boolean }) {
+export function MovesTable({
+  rows,
+  page,
+  size,
+  filtered,
+  canManage,
+  editOptions,
+}: {
+  rows: MoveRow[];
+  page: number;
+  size: number;
+  filtered: boolean;
+  canManage: boolean;
+  editOptions?: MoveEditOptions;
+}) {
   return (
     <DataTable
       tableKey="apd-mutasi"
@@ -417,14 +432,20 @@ export function MovesTable({ rows, page, size, filtered, canManage }: { rows: Mo
       emptyText="Belum ada transaksi In / Out."
       filtered={filtered}
       className="min-w-[1240px]"
-      actions={
-        canManage
-          ? (m) =>
-              !m.voidedAt ? (
-                <VoidMoveButton id={m.id} label={`${MOVE_KIND[m.kind as keyof typeof MOVE_KIND]?.label ?? m.kind} ${m.itemCode} ${formatDate(m.movedOn)}`} />
-              ) : null
-          : undefined
-      }
+      actions={(m) => (
+        <span className="flex items-center gap-1">
+          {canManage && editOptions && !m.voidedAt && (
+            <MoveEditSheet move={m} options={editOptions} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Ubah transaksi ${m.itemCode} ${formatDate(m.movedOn)}`}><Pencil /></Button>} />
+          )}
+          <ActivityLogDialog
+            entity="apd_stock_moves"
+            recordId={m.id}
+            fieldLabels={APD_MOVE_FIELD_LABELS}
+            trigger={<Button size="icon-sm" variant="ghost" aria-label={`Riwayat transaksi ${m.itemCode} ${formatDate(m.movedOn)}`}><History /></Button>}
+          />
+          {canManage && !m.voidedAt && <VoidMoveButton id={m.id} label={`${MOVE_KIND[m.kind as keyof typeof MOVE_KIND]?.label ?? m.kind} ${m.itemCode} ${formatDate(m.movedOn)}`} />}
+        </span>
+      )}
     />
   );
 }

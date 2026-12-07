@@ -31,6 +31,7 @@ export const AUDIT_ENTITIES: Record<string, { label: string; href?: (id: string)
   apd_stock_moves: { label: "In / Out APD", href: (id) => `/apd?tab=mutasi#mutasi-${id}` },
   apd_items: { label: "Barang APD", href: () => "/apd?tab=barang" },
   apd_types: { label: "Jenis APD (periodik)", href: () => "/apd?tab=periodik" },
+  apd_issue_history: { label: "Riwayat awal APD", href: () => "/apd?tab=karyawan" },
   site_permits: { label: "Permit site", href: () => "/manpower" },
   position_requirements: { label: "Kebutuhan manpower", href: () => "/manpower" },
   reports: { label: "Laporan Periode", href: (id) => `/laporan/${id}` },

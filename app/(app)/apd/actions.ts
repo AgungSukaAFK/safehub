@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { fail, invalid, NOT_ALLOWED, ok, type FormState } from "@/lib/action-state";
 import { APD_EXPORT_TABS, buildApdExport, type ApdExportTab } from "@/lib/apd-export";
 import { APD_IMPORT_MAX_BYTES, parseApdPopulation, parseApdWorkbook, type ApdImportSummary, type ApdPopulationSummary } from "@/lib/apd-excel";
-import { itemSchema, moveSchema, requestMovesSchema, requestSchema, typeSchema } from "@/lib/apd-rules";
+import { issueHistorySchema, itemSchema, moveEditSchema, moveSchema, requestAmendSchema, requestMovesSchema, requestSchema, typeSchema } from "@/lib/apd-rules";
 import { actionAccess } from "@/lib/auth";
 import { cctv } from "@/lib/cctv";
 import { k3DbError } from "@/lib/k3-actions";
@@ -69,6 +69,34 @@ export async function saveMoveAction(values: unknown): Promise<FormState> {
   }
   refresh(requestId);
   return ok(`Transaksi In / Out dicatat. Stok sekarang ${r.stock}.`, { id: r.id, stock: r.stock });
+}
+
+/** Edit transaksi (apd_move_update): alasan wajib, nilai lama/baru masuk Riwayat; stok gudang lama & baru dicek ulang di DB. */
+export async function updateMoveAction(id: string, values: unknown): Promise<FormState> {
+  if (!isUuid(id) || !(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const parsed = moveEditSchema.safeParse(values);
+  if (!parsed.success) return invalid(parsed.error);
+  const { linked, kind, reason, employee_id, recipient_name, dest_location_id, ...v } = parsed.data;
+  const p: Record<string, string | number | null> = {
+    ...v,
+    ref_no: v.ref_no ?? "",
+    pic: v.pic ?? "",
+    note: v.note ?? "",
+    reason,
+  };
+  // penerima hanya dikirim bila boleh diubah (pengiriman pengajuan: penerima tetap dari pengajuan)
+  if (!linked && (kind === "out" || kind === "return")) {
+    p.employee_id = employee_id ?? "";
+    p.recipient_name = employee_id ? "" : (recipient_name ?? "");
+  }
+  if (kind === "out") p.dest_location_id = dest_location_id ?? "";
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("apd_move_update", { p_id: id, p });
+  if (error) return k3DbError(error);
+  const r = data as { id: string; stock: number };
+  const { data: m } = await supabase.from("apd_stock_moves").select("request_line:apd_request_lines(request_id)").eq("id", id).maybeSingle();
+  refresh((m?.request_line as { request_id: string } | null)?.request_id);
+  return ok(`Transaksi diperbarui. Stok barang ini di gudang sekarang ${r.stock}.`, r);
 }
 
 export async function voidMoveAction(id: string, reason: string): Promise<FormState> {
@@ -302,6 +330,69 @@ export async function setMrAction(id: string, mrNo: string): Promise<FormState> 
   if (error) return k3DbError(error);
   refresh(id);
   return ok(v ? `Nomor MR ${v} disimpan.` : "Nomor MR dihapus.");
+}
+
+/** Koreksi pengajuan yang sudah disetujui: rencana kirim, MR, barang/ukuran/catatan baris, jumlah turun saja. */
+export async function amendRequestAction(id: string, values: unknown): Promise<FormState> {
+  if (!isUuid(id) || !(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const parsed = requestAmendSchema.safeParse(values);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("apd_request_amend", {
+    p_id: id,
+    p: {
+      planned_on: v.planned_on ?? "",
+      mr_no: v.mr_no ?? "",
+      reason: v.reason,
+      lines: v.lines.map((l) => ({ id: l.id, item_id: l.item_id ?? "", size: l.size ?? "", qty: l.qty, note: l.note ?? "" })),
+    },
+  });
+  if (error) return k3DbError(error);
+  refresh(id);
+  const n = (data as { lines_changed: number }).lines_changed;
+  return ok(n ? `Koreksi disimpan (${n} baris berubah).` : "Koreksi disimpan.");
+}
+
+// ---------------------------------------------------------------- APD per karyawan: ukuran & riwayat awal
+export async function saveSizesAction(employeeId: string, sizes: Record<string, string>): Promise<FormState> {
+  if (!isUuid(employeeId) || !(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const entries = Object.entries(sizes ?? {});
+  if (entries.length > 50 || !entries.every(([k, x]) => isUuid(k) && typeof x === "string" && x.trim().length <= 20)) return fail("Ukuran maksimal 20 karakter.");
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("apd_sizes_save", { p_employee: employeeId, p: Object.fromEntries(entries.map(([k, x]) => [k, x.trim()])) });
+  if (error) return k3DbError(error);
+  refresh();
+  revalidatePath(`/apd/karyawan/${employeeId}`);
+  return ok("Ukuran APD disimpan.");
+}
+
+export async function saveIssueHistoryAction(id: string | null, values: unknown): Promise<FormState> {
+  if ((id !== null && !isUuid(id)) || !(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const parsed = issueHistorySchema.safeParse(values);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("apd_issue_history_save", {
+    p_id: nullId(id),
+    p: { ...v, qty: blank(v.qty), size: v.size ?? "", note: v.note ?? "" },
+  });
+  if (error) return k3DbError(error);
+  refresh();
+  revalidatePath(`/apd/karyawan/${v.employee_id}`);
+  return ok(id ? "Riwayat diperbarui; jatuh tempo dihitung ulang." : "Riwayat ditambahkan; jatuh tempo dihitung ulang.");
+}
+
+export async function deleteIssueHistoryAction(id: string, reason: string, employeeId: string): Promise<FormState> {
+  if (!isUuid(id) || !isUuid(employeeId) || !(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const trimmed = reason.trim().slice(0, 500);
+  if (trimmed.length < 10) return fail("Alasan minimal 10 karakter.", { reason: ["Minimal 10 karakter"] });
+  const supabase = await createClient();
+  const { error } = await supabase.rpc("apd_issue_history_delete", { p_id: id, p_reason: trimmed });
+  if (error) return k3DbError(error);
+  refresh();
+  revalidatePath(`/apd/karyawan/${employeeId}`);
+  return ok("Riwayat dihapus; jatuh tempo dihitung ulang.");
 }
 
 /** kind in = terima barang MR ke gudang; out = kirim ke karyawan dari gudang. Semua baris satu transaksi. */

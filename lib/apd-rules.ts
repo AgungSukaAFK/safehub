@@ -125,6 +125,13 @@ export const APD_REQUEST_FIELD_LABELS: Record<string, FieldLabel> = {
   evidence_count: { label: "Foto bukti", format: "number" },
   cancel_note: { label: "Alasan batal" },
   apd: { label: "APD diminta", format: "list" },
+  baris: { label: "Baris dikoreksi", format: "list" },
+};
+export const APD_HISTORY_FIELD_LABELS: Record<string, FieldLabel> = {
+  issued_on: { label: "Tanggal terima", format: "date" },
+  qty: { label: "Jumlah", format: "number" },
+  size: { label: "Ukuran" },
+  note: { label: "Catatan" },
 };
 export const APD_MOVE_FIELD_LABELS: Record<string, FieldLabel> = {
   kind: { label: "Jenis", format: "status", statuses: MOVE_KIND },
@@ -133,6 +140,9 @@ export const APD_MOVE_FIELD_LABELS: Record<string, FieldLabel> = {
   ref_no: { label: "No referensi" },
   pic: { label: "PIC" },
   recipient_name: { label: "Penerima" },
+  barang: { label: "Barang" },
+  gudang: { label: "Gudang" },
+  site_tujuan: { label: "Site tujuan" },
   note: { label: "Catatan" },
   voided_at: { label: "Dibatalkan", format: "datetime" },
   void_reason: { label: "Alasan batal" },
@@ -168,6 +178,52 @@ export const moveSchema = z
   })
   .refine((v) => v.kind !== "out" || v.request_line_id || v.employee_id || v.dest_location_id, { path: ["dest_location_id"], message: "Pilih site tujuan" });
 export type MoveInput = z.infer<typeof moveSchema>;
+
+const reason = z.string().trim().min(10, "Alasan minimal 10 karakter").max(500);
+
+/** Edit transaksi In / Out (apd_move_update): jenis tetap; penerima hanya untuk OUT/retur yang bukan pengiriman pengajuan. */
+export const moveEditSchema = z
+  .object({
+    kind: z.enum(MOVE_KINDS),
+    linked: z.boolean(),
+    warehouse_id: z.string().uuid("Pilih gudang"),
+    item_id: z.string().uuid("Pilih barang"),
+    qty: z.coerce.number().int().refine((n) => n !== 0, "Tidak boleh 0").refine((n) => Math.abs(n) <= 100000, "Terlalu besar"),
+    moved_on: reqDate,
+    ref_no: optText(60),
+    pic: optText(120),
+    dest_location_id: optUuid,
+    employee_id: optUuid,
+    recipient_name: optText(120),
+    note: optText(500),
+    reason,
+  })
+  .refine((v) => v.kind === "adjust" || v.qty > 0, { path: ["qty"], message: "Jumlah harus lebih dari 0" })
+  .refine((v) => v.kind !== "adjust" || (v.note ?? "").trim().length >= 10, { path: ["note"], message: "Alasan penyesuaian minimal 10 karakter" })
+  .refine((v) => v.kind !== "out" || v.linked || v.employee_id || (v.recipient_name ?? "").trim().length >= 2, { path: ["recipient_name"], message: "Pilih karyawan atau isi nama penerima" })
+  .refine((v) => v.kind !== "out" || v.linked || v.employee_id || v.dest_location_id, { path: ["dest_location_id"], message: "Pilih site tujuan" });
+
+/** Koreksi pengajuan yang sudah disetujui (apd_request_amend): tanpa approval ulang, jumlah hanya boleh turun. */
+export const requestAmendSchema = z.object({
+  planned_on: optDate,
+  mr_no: optText(60),
+  reason,
+  lines: z
+    .array(z.object({ id: uuid, item_id: optUuid, size: optText(20), qty: z.coerce.number().int().min(1, "Minimal 1").max(500), note: optText(500) }))
+    .max(50),
+});
+export type RequestAmendInput = z.input<typeof requestAmendSchema>;
+
+/** Riwayat awal APD (data sebelum aplikasi; sheet Populasi Manpower). */
+export const issueHistorySchema = z.object({
+  employee_id: uuid,
+  type_id: z.string().uuid("Pilih jenis APD"),
+  issued_on: reqDate,
+  qty: z.union([z.literal(""), z.coerce.number().int().min(1).max(100)]).optional().nullable(),
+  size: optText(20),
+  note: optText(500),
+  reason,
+});
 
 export const itemSchema = z.object({
   code: z.string().trim().toUpperCase().regex(/^[A-Z0-9][A-Z0-9-]{1,29}$/, "Huruf besar, angka, minus (mis. SS-01-40)"),

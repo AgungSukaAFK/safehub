@@ -392,8 +392,10 @@ export type MoveFilter = {
   sources?: (typeof SOURCES)[number][];
   void?: (typeof VOID_FILTERS)[number] | null;
   ids?: string[];
+  /** karyawan penerima (halaman APD per karyawan) */
+  employee?: string;
 };
-export type MoveParams = Required<Omit<MoveFilter, "ids">> & { sort: Sort<(typeof MOVE_SORTS)[number]>; page: number; size: number };
+export type MoveParams = Required<Omit<MoveFilter, "ids" | "employee">> & { sort: Sort<(typeof MOVE_SORTS)[number]>; page: number; size: number };
 export function parseMoveParams(sp: SearchParams): MoveParams {
   return {
     kinds: listParam(sp, "jenis", MOVE_KINDS),
@@ -431,9 +433,12 @@ export type MoveRow = {
   refNo: string | null;
   pic: string | null;
   warehouse: string;
+  warehouseId: string;
   destSite: string | null;
+  destLocationId: string | null;
   recipient: string | null;
   employeeId: string | null;
+  requestLineId: string | null;
   requestId: string | null;
   requestCode: string | null;
   note: string | null;
@@ -464,6 +469,7 @@ async function movesQuery(supabase: ServerClient, p: MoveFilter, site: SiteChoic
     if (p.sources?.length) q = q.in("source", p.sources);
     if (p.void === "aktif") q = q.is("voided_at", null);
     if (p.void === "batal") q = q.not("voided_at", "is", null);
+    if (p.employee) q = q.eq("employee_id", p.employee);
     if (p.ids) q = q.in("id", p.ids.length ? p.ids : ["00000000-0000-0000-0000-000000000000"]);
     if (site) q = q.or(`location_id.eq.${site},dest_location_id.eq.${site}`);
     // tiap kata = satu or(...) (antar kata AND): cocok di salah satu kolom teks ATAU barangnya cocok
@@ -488,6 +494,7 @@ type MoveDbRow = {
   qty: number;
   ref_no: string | null;
   pic: string | null;
+  warehouse_id: string;
   dest_location_id: string | null;
   recipient_name: string | null;
   employee_id: string | null;
@@ -521,9 +528,12 @@ async function hydrateMoves(supabase: ServerClient, data: MoveDbRow[]): Promise<
       refNo: m.ref_no,
       pic: m.pic,
       warehouse: (m.warehouse as { name: string }).name,
+      warehouseId: m.warehouse_id,
       destSite: m.dest_location_id ? (names.get(m.dest_location_id) ?? "-") : null,
+      destLocationId: m.dest_location_id,
       recipient: m.recipient_name,
       employeeId: m.employee_id,
+      requestLineId: m.request_line_id,
       requestId: r?.id ?? null,
       requestCode: r?.code ?? null,
       note: m.note,
@@ -1116,4 +1126,34 @@ export async function listOpenPlans(supabase: ServerClient, site: SiteChoice): P
     out.set(r.employee_id!, arr);
   }
   return out;
+}
+
+// ---------------------------------------------------------------- APD per karyawan (/apd/karyawan/[id]): ukuran, riwayat awal, jatuh tempo
+export type EmployeeApd = {
+  employee: { id: string; name: string; code: string | null; jobTitle: string | null; site: string; locationId: string | null; status: string };
+  holdings: HoldingRow[];
+  sizes: Record<string, string>;
+  history: { id: string; typeId: string; typeName: string; issuedOn: string; qty: number | null; size: string | null; note: string | null }[];
+  moves: MoveRow[];
+};
+export async function getEmployeeApd(supabase: ServerClient, id: string): Promise<EmployeeApd | null> {
+  const { data: e } = await supabase.from("employees").select("id, name, code, job_title, location_id, status").eq("id", id).maybeSingle();
+  if (!e) return null;
+  const [holdings, sizes, history, moves, names, types] = await Promise.all([
+    supabase.rpc("apd_holdings", { p_employee: id }),
+    supabase.from("apd_employee_sizes").select("type_id, size").eq("employee_id", id),
+    supabase.from("apd_issue_history").select("id, type_id, issued_on, qty, size, note").eq("employee_id", id).order("issued_on", { ascending: false }).limit(500),
+    listMoves(supabase, { employee: id, kinds: ["out", "return"] }, null, 300),
+    getLocationNames(supabase),
+    supabase.from("apd_types").select("id, name"),
+  ]);
+  for (const r of [holdings, sizes, history, types]) if (r.error) throw r.error;
+  const typeName = new Map((types.data ?? []).map((t) => [t.id, t.name]));
+  return {
+    employee: { id: e.id, name: e.name, code: e.code, jobTitle: e.job_title, site: e.location_id ? (names.get(e.location_id) ?? "-") : "-", locationId: e.location_id, status: e.status },
+    holdings: (holdings.data ?? []).map(mapHolding),
+    sizes: Object.fromEntries((sizes.data ?? []).map((x) => [x.type_id, x.size])),
+    history: (history.data ?? []).map((h) => ({ id: h.id, typeId: h.type_id, typeName: typeName.get(h.type_id) ?? "-", issuedOn: h.issued_on, qty: h.qty, size: h.size, note: h.note })),
+    moves,
+  };
 }

@@ -49,6 +49,7 @@ const LOG_ENTITIES = [
   "ko_register",
   "apd_requests",
   "apd_stock_moves",
+  "apd_issue_history",
 ] as const;
 type LogEntity = (typeof LOG_ENTITIES)[number];
 

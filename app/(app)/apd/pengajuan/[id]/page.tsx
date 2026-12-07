@@ -36,6 +36,7 @@ import { cn, isUuid } from "@/lib/utils";
 import { ObservasiFiles } from "../../../observasi/[id]/observasi-files";
 import { MrButton, RequestMovesSheet } from "../../ops-sheets";
 import { ItemBreakdown, OtherWarehouses, warehouseLabel } from "../stock-compare";
+import { RequestAmendSheet } from "./amend-sheet";
 import { CancelButton, DecideButtons, EvidenceUpload, PrintBeritaAcara, SubmitButton, WithdrawButton } from "./request-controls";
 
 export async function generateMetadata({ params }: PageProps<"/apd/pengajuan/[id]">): Promise<Metadata> {
@@ -69,13 +70,14 @@ export default async function ApdRequestDetailPage({ params, searchParams }: Pag
   const ms = mrState(r.mrNo, received, qtyTotal);
   const canReceive = canManage && approved && !!r.mrNo && ms !== "full";
   const ops = canFulfill || canReceive;
+  const canAmend = canManage && approved;
   // stok gudang vs APD diminta: staf K3, selama pengajuan masih perlu dipenuhi
   const staff = isAdmin || access.functions.some((f) => f !== "karyawan");
   const stillOpen = ["draft", "pending_approval", "rejected"].includes(r.status) || (approved && r.lines.some((l) => l.outstanding > 0));
   const showStock = staff && stillOpen;
   const [company, items, warehouses, opsReqs, stock, stockCtx] = await Promise.all([
     getCompanies().then((cs) => cs.find((c) => c.code === r.companyCode) ?? null),
-    ops ? listApdItems(supabase) : Promise.resolve([]),
+    ops || canAmend ? listApdItems(supabase) : Promise.resolve([]),
     ops ? listWarehouses(supabase) : Promise.resolve([]),
     ops ? listOpsRequests(supabase) : Promise.resolve([] as OpsRequest[]),
     ops ? getStockByWarehouse(supabase) : Promise.resolve({} as Record<string, number>),
@@ -116,6 +118,30 @@ export default async function ApdRequestDetailPage({ params, searchParams }: Pag
             {editable && <Link href={`/apd/pengajuan/${r.id}/ubah`} className={buttonVariants({ variant: "outline" })}><Pencil /> Ubah</Link>}
             {editable && <SubmitButton id={r.id} code={r.code} resubmit={r.status === "rejected"} />}
             {canManage && approved && <MrButton requestId={r.id} code={r.code} current={r.mrNo} trigger={<Button variant="outline"><FileText /> {r.mrNo ? "Ubah MR" : "Lengkapi MR"}</Button>} />}
+            {canAmend && (
+              <RequestAmendSheet
+                id={r.id}
+                code={r.code}
+                plannedOn={r.plannedOn}
+                mrNo={r.mrNo}
+                hasReceipt={received > 0}
+                requirePlan={r.source === "app"}
+                lines={r.lines.map((l) => ({
+                  id: l.id,
+                  lineNo: l.lineNo,
+                  typeId: l.typeId,
+                  typeName: l.typeName,
+                  itemId: l.itemId,
+                  size: l.size,
+                  qty: l.qty,
+                  min: Math.max(l.supplied, l.received, 1),
+                  supplied: l.supplied,
+                  received: l.received,
+                  note: l.note,
+                }))}
+                items={items.map((i) => ({ id: i.id, code: i.code, name: i.name, typeId: i.typeId, size: i.size, isActive: i.isActive }))}
+              />
+            )}
             {canReceive && <RequestMovesSheet kind="in" trigger={<Button variant="outline"><ArrowDownToLine /> Terima MR</Button>} {...opsProps} />}
             {canFulfill && <RequestMovesSheet kind="out" trigger={<Button><Truck /> Kirim</Button>} {...opsProps} />}
             {r.status === "pending_approval" && (isOwner || isAdmin) && <WithdrawButton id={r.id} />}

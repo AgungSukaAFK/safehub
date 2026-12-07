@@ -100,6 +100,7 @@ export const ACTION_LABELS: Record<string, string> = {
   effectiveness: "Efektivitas Dicatat",
   schedule: "Dijadwalkan",
   verify: "Diverifikasi",
+  correct: "Dikoreksi",
 };
 
 export const ACTION_COLORS: Record<string, StatusColor> = {
@@ -113,6 +114,7 @@ export const ACTION_COLORS: Record<string, StatusColor> = {
   followup: "orange",
   override: "violet",
   admin_edit: "violet",
+  correct: "violet",
   report: "blue",
   classify: "sky",
   start_investigation: "amber",

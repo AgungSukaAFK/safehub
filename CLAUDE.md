@@ -428,6 +428,15 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
   template ukuran terisi karyawan aktif + ukuran saat ini. Serah-terima `db/out/supabase/apd-impor-template-20261207/`, terpasang di lourdes-db `4b46344`. `public.locations` produksi punya kolom `code`
   (mis. MIFA, MAN = "SITE MANADO", HO8 = "GMI HO", GIS = "GIS HO"); `apd_import_site` (33_apd_impor_site_kode.sql) mencocokkan nama persis → kode lokasi (`to_jsonb(l)->>'code'`, stub dev tanpa kolom itu) → kata di nama;
   "HO" tetap ambigu ("GMI HO" dan "GIS HO", tidak ada kode HO): tulis nama lengkap atau kode HO8. Serah-terima 33 `db/out/supabase/apd-impor-site-kode-20261207/`, terpasang di lourdes-db `b48a681`. Nama persis & kode juga mencocokkan lokasi nonaktif (disengaja: isian eksplisit); kata di nama hanya lokasi aktif.
+- **Edit APD (2026-12-07)** (`db/app/34_apd_edit.sql`, uji `db/tests/23_apd_edit.sql`): semua koreksi = RPC + alasan >= 10 + action log `correct` ("Dikoreksi").
+  In / Out = `apd_move_update` (tombol pensil + Riwayat di tab In / Out, `MoveEditSheet`): jenis tetap (ganti jenis = batalkan + catat ulang); stok cek
+  TOTAL AKHIR gudang+barang lama dan baru (minus ditolak; stok lama yang sudah minus boleh dikoreksi asal tidak memburuk); pengiriman pengajuan: barang
+  sejenis, penerima tetap, qty <= sisa baris; nama barang/gudang/site berubah masuk log lewat `log_extra` (`barang/gudang/site_tujuan`). Pengajuan disetujui =
+  `apd_request_amend` (tombol Koreksi di detail, `amend-sheet.tsx`, tanpa approval ulang): rencana kirim, MR, barang sejenis/ukuran/catatan baris, qty hanya
+  turun dan >= max(terkirim, diterima gudang, 1); ringkasan baris = `log_extra.baris`. `apd_request_set_mr` tidak me-reset `mr_set_at` bila nomor sama.
+  `apd_item_save`: jenis barang yang sudah dipakai transaksi/pengajuan tidak bisa diganti. APD per karyawan = `/apd/karyawan/[id]` (tautan dari matriks
+  & Ringkasan): ukuran (`apd_sizes_save`), riwayat awal tambah/ubah/hapus (`apd_issue_history_save/delete`, log `apd_issue_history_logs` hanya untuk
+  perubahan lewat RPC, entitas Audit Trail `apd_issue_history`), daftar OUT/retur. Serah-terima `db/out/supabase/apd-edit-20261207/` (belum dipasang).
 - **Belum**: blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), `types/database.ts` untuk 30 diedit
   manual (cocok dengan produksi; jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal). Types dari produksi
   (`lourdes-db/scripts/gen-types.sh safehub`) belum bisa dipakai: 13 error di bagian platform, mis. `public.my_apps()` produksi mengembalikan

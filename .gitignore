@@ -52,3 +52,4 @@ next-env.d.ts
 # Dokumen sumber berisi data pribadi (nama karyawan/korban): jangan di-commit
 /Monitoring APD/
 /Laporan investigasi*.pdf
+/Monitoring APD GMI 2026.xlsx

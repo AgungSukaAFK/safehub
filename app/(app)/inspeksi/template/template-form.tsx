@@ -1,16 +1,16 @@
 "use client";
 
-// Form template checklist: butir = satu baris per butir (maks. 100). Tulis lewat RPC inspection_template_save.
+// Form template checklist: butir = daftar terpisah (maks. 100). Tulis lewat RPC inspection_template_save.
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Save } from "lucide-react";
+import { ChecklistItemsEditor, type ItemRow } from "./items-editor";
 import { Field } from "@/components/form-bits";
 import { SearchableSelect, type SelectOption } from "@/components/form/searchable-select";
 import { Content } from "@/components/list/content";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { Textarea } from "@/components/ui/textarea";
 import type { FormState } from "@/lib/form-state";
 import { useOnline } from "@/lib/offline/use-online";
 import { toast } from "@/lib/toast";
@@ -29,10 +29,10 @@ export function TemplateForm({
 }) {
   const router = useRouter();
   const online = useOnline();
-  const [v, setV] = useState({ ...initial, text: initial.items.join("\n") });
+  const [v, setV] = useState(() => ({ ...initial, rows: initial.items.map((text, i): ItemRow => ({ key: `i${i}`, text })) }));
   const [state, setState] = useState<FormState | null>(null);
   const [pending, setPending] = useState(false);
-  const items = v.text.split("\n").map((t) => t.trim()).filter(Boolean);
+  const items = v.rows.map((r) => r.text.trim()).filter(Boolean);
   const set = <K extends keyof typeof v>(k: K, val: (typeof v)[K]) => setV((p) => ({ ...p, [k]: val }));
   const err = (k: string) => state?.fieldErrors?.[k]?.[0];
 
@@ -70,10 +70,8 @@ export function TemplateForm({
           </label>
         </div>
       </Content>
-      <Content title="Butir Checklist" description={`${items.length} butir · satu baris per butir, maks. 100`} size="lg">
-        <Field label="Daftar butir" htmlFor="tp-items" error={err("items")} hint="Urutan baris = urutan di checklist. Hapus baris untuk menghapus butir.">
-          <Textarea id="tp-items" rows={14} value={v.text} onChange={(e) => set("text", e.target.value)} className="font-mono text-base md:text-sm" />
-        </Field>
+      <Content title="Butir Checklist" description={`${items.length} butir · maks. 100`} size="lg">
+        <ChecklistItemsEditor rows={v.rows} onChange={(rows) => set("rows", rows)} error={err("items")} />
       </Content>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={() => router.push("/inspeksi/template")}>

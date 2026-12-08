@@ -50,7 +50,7 @@ export default async function InspectionObjectPage({ params }: PageProps<"/inspe
           isAdmin && (
             <>
               <ActivityLogDialog entity="inspection_objects" recordId={o.id} fieldLabels={MASTER_FIELD_LABELS} />
-              <Link href="/master?jenis=objek-inspeksi" className={buttonVariants({ variant: "outline" })}>
+              <Link href={`/master?jenis=objek-inspeksi&dari=${encodeURIComponent(`/inspeksi/objek/${o.id}`)}`} className={buttonVariants({ variant: "outline" })}>
                 <Pencil /> Ubah di Master Data
               </Link>
             </>

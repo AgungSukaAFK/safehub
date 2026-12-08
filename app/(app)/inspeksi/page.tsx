@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Eye, ListChecks } from "lucide-react";
+import { MasterShortcut } from "@/components/master-shortcut";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
@@ -56,6 +57,7 @@ export default async function InspeksiPage({ searchParams }: PageProps<"/inspeks
         description={`Rencanakan dan pantau pelaksanaan inspeksi · ${siteLabel}`}
         actions={
           <>
+            <MasterShortcut kinds={["jenis-inspeksi", "jenis-objek", "objek-inspeksi", "area"]} />
             <Link href="/observasi" className={buttonVariants({ variant: "outline" })}>
               <Eye /> Observasi KTA/TTA
             </Link>
@@ -77,6 +79,7 @@ export default async function InspeksiPage({ searchParams }: PageProps<"/inspeks
                 defaultCompany={companies.length === 1 ? companies[0].value : (access.profile.company ?? null)}
                 defaultInspectorId={access.userId}
                 defaultDate={defaultDate}
+                canEditTemplates={canTemplates}
               />
             )}
           </>

@@ -7,6 +7,7 @@ import { Content } from "@/components/list/content";
 import { SortButton } from "@/components/list/data-table";
 import { FilterFields, FilterMultiSelect, FilterRanges, FilterSelect } from "@/components/list/filter-panel";
 import { Hl } from "@/components/list/search-highlight";
+import { MasterShortcut } from "@/components/master-shortcut";
 import { PageHeader } from "@/components/page-header";
 import { Button, buttonVariants } from "@/components/ui/button";
 import {
@@ -136,6 +137,7 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
             {writer && <Link href="/apd/pengajuan/baru" className={buttonVariants()}><FilePlus2 /> Ajukan APD</Link>}
             {canManage && <MoveSheet trigger={<Button variant="ghost" size="sm"><ArrowDownUp /> In / Out lain</Button>} warehouses={whOptions} items={itemOptions} employees={empOptions} sites={siteOptions} />}
             <FullExportButton />
+            <MasterShortcut kinds={["gudang-apd"]} />
             {(canManage || (writer && access.functions.includes("hr"))) && <Link href="/apd/impor" className={buttonVariants({ variant: "ghost", size: "sm" })}><Upload /> Impor Data</Link>}
           </>
         }
@@ -149,7 +151,7 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
       </nav>
       {canManage && warehouses.length === 0 && (
         <p role="note" className="col-span-12 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-900 dark:bg-amber-950/40 dark:text-amber-200">
-          Belum ada gudang APD. {isAdmin ? <Link href="/master?jenis=gudang-apd" className="font-medium underline underline-offset-2">Tambah gudang di Master Data</Link> : "Minta admin menambah gudang di Master Data"} sebelum mencatat IN/OUT.
+          Belum ada gudang APD. {isAdmin ? <Link href="/master?jenis=gudang-apd&dari=%2Fapd" className="font-medium underline underline-offset-2">Tambah gudang di Master Data</Link> : "Minta admin menambah gudang di Master Data"} sebelum mencatat IN/OUT.
         </p>
       )}
       {tab === "ringkasan" && <SummaryTab supabase={supabase} site={siteId} siteLabel={label} />}

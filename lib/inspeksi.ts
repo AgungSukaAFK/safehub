@@ -172,7 +172,6 @@ export type InspectionDetail = {
   /** unit dari Master Data → Objek Inspeksi (null = objek teks bebas) */
   objectId: string | null;
   objectText: string | null;
-  objectLabel: string | null;
   plannedAt: string;
   status: string;
   displayStatus: string;
@@ -206,7 +205,7 @@ export async function getInspectionDetail(supabase: ServerClient, id: string): P
     supabase.from("inspection_answers").select("line_no, item_text, answer, comment, photos, finding_id").eq("inspection_id", id).order("line_no"),
     supabase.schema("public").from("locations").select("name").eq("id", d.location_id).maybeSingle(),
     supabase.from("areas").select("name").eq("id", d.area_id).maybeSingle(),
-    d.template_id ? supabase.from("inspection_templates").select("object_label, finding_category").eq("id", d.template_id).maybeSingle() : Promise.resolve({ data: null }),
+    d.template_id ? supabase.from("inspection_templates").select("finding_category").eq("id", d.template_id).maybeSingle() : Promise.resolve({ data: null }),
     d.template_id ? supabase.from("inspection_template_items").select("id", { count: "exact", head: true }).eq("template_id", d.template_id) : Promise.resolve({ count: 0 }),
   ]);
   const findingIds = (answers.data ?? []).map((a) => a.finding_id).filter((x): x is string => !!x);
@@ -228,7 +227,6 @@ export async function getInspectionDetail(supabase: ServerClient, id: string): P
     typeColor: type?.color ?? null,
     objectId: d.object_id,
     objectText: d.object_text,
-    objectLabel: tpl.data?.object_label ?? null,
     plannedAt: d.planned_at,
     status: d.status,
     displayStatus: inspectionDisplayStatus(d.status, date, todayWibIso()),
@@ -262,7 +260,6 @@ export type TemplateRow = {
   typeCode: string;
   typeLabel: string;
   typeColor: string | null;
-  objectLabel: string | null;
   objectKinds: string[];
   objectKindLabels: string[];
   findingCategory: string;
@@ -273,7 +270,7 @@ export type TemplateRow = {
 export async function listTemplates(supabase: ServerClient): Promise<TemplateRow[]> {
   const masters = await getK3Masters(supabase);
   const [{ data: t, error }, { data: items }] = await Promise.all([
-    supabase.from("inspection_templates").select("id, name, type_code, object_label, object_kinds, finding_category, is_active").order("name"),
+    supabase.from("inspection_templates").select("id, name, type_code, object_kinds, finding_category, is_active").order("name"),
     supabase.from("inspection_template_items").select("template_id"),
   ]);
   if (error) throw error;
@@ -287,7 +284,6 @@ export async function listTemplates(supabase: ServerClient): Promise<TemplateRow
       typeCode: r.type_code,
       typeLabel: type?.label ?? r.type_code,
       typeColor: type?.color ?? null,
-      objectLabel: r.object_label,
       objectKinds: r.object_kinds,
       objectKindLabels: r.object_kinds.map((k) => masters.objectKinds.find((x) => x.value === k)?.label ?? k),
       findingCategory: r.finding_category,
@@ -299,7 +295,7 @@ export async function listTemplates(supabase: ServerClient): Promise<TemplateRow
 
 export async function getTemplate(supabase: ServerClient, id: string) {
   const [{ data: t }, { data: items }] = await Promise.all([
-    supabase.from("inspection_templates").select("id, name, type_code, object_label, object_kinds, finding_category, is_active").eq("id", id).maybeSingle(),
+    supabase.from("inspection_templates").select("id, name, type_code, object_kinds, finding_category, is_active").eq("id", id).maybeSingle(),
     supabase.from("inspection_template_items").select("text").eq("template_id", id).order("line_no"),
   ]);
   if (!t) return null;
@@ -307,7 +303,6 @@ export async function getTemplate(supabase: ServerClient, id: string) {
     id: t.id,
     name: t.name,
     typeCode: t.type_code,
-    objectLabel: t.object_label ?? "",
     objectKinds: t.object_kinds,
     findingCategory: t.finding_category,
     isActive: t.is_active,
@@ -315,10 +310,10 @@ export async function getTemplate(supabase: ServerClient, id: string) {
   };
 }
 
-/** Template aktif untuk pilihan jadwal. `objectKinds` terisi = jadwal memilih unit dari daftar objek. */
+/** Template aktif untuk pilihan jadwal. Jadwal selalu memilih unit; `objectKinds` kosong = template lama, belum bisa dijadwalkan. */
 export async function getActiveTemplates(supabase: ServerClient) {
-  const { data } = await supabase.from("inspection_templates").select("id, name, type_code, object_label, object_kinds").eq("is_active", true).order("name");
-  return (data ?? []).map((t) => ({ id: t.id, name: t.name, typeCode: t.type_code, objectLabel: t.object_label, objectKinds: t.object_kinds }));
+  const { data } = await supabase.from("inspection_templates").select("id, name, type_code, object_kinds").eq("is_active", true).order("name");
+  return (data ?? []).map((t) => ({ id: t.id, name: t.name, typeCode: t.type_code, objectKinds: t.object_kinds }));
 }
 
 // ---------------------------------------------------------------- objek inspeksi (unit)

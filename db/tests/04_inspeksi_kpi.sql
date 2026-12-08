@@ -12,6 +12,7 @@ select id as area2 from __APP__.areas where location_id = :'site2' and name = 'W
 select id as u_karyawan from public.profiles where email = 'karyawan@demo.lourdes.test' \gset
 select id as u_hse from public.profiles where email = 'hse@demo.lourdes.test' \gset
 select id as u_pengawas from public.profiles where email = 'pengawas@demo.lourdes.test' \gset
+select id as obj from __APP__.inspection_objects where code = 'TOOLKIT-0001' \gset
 
 -- ================================================================ L1. struktur & grant
 select zz_test.check('L1a tabel fase 2 tanpa hak tulis untuk authenticated',
@@ -37,16 +38,16 @@ select zz_test.check('L1c kpi_definitions: tidak ada DELETE; seed 8 KPI draf',
 select zz_test.login('karyawan@demo.lourdes.test');
 set role authenticated;
 select zz_test.expect_error('L2a karyawan tidak bisa membuat template',
-  $q$select __APP__.inspection_template_save(null, '{"type_code":"padlock","name":"UJI Template","items":["Butir satu uji"]}'::jsonb)$q$, '42501');
+  $q$select __APP__.inspection_template_save(null, '{"type_code":"padlock","name":"UJI Template","object_kinds":["toolkit"],"items":["Butir satu uji"]}'::jsonb)$q$, '42501');
 reset role;
 select zz_test.login('hse@demo.lourdes.test');
 set role authenticated;
 select zz_test.expect_error('L2b template tanpa butir ditolak',
-  $q$select __APP__.inspection_template_save(null, '{"type_code":"padlock","name":"UJI Template","items":[" "]}'::jsonb)$q$, 'P0001', '%1 sampai 100%');
-select (__APP__.inspection_template_save(null, '{"type_code":"padlock","name":"UJI Template Padlock","object_label":"Nomor toolkit","items":["Padlock personal terpasang","Tag LOTO terisi","Kunci disimpan pemilik"]}'::jsonb) ->> 'id') as tpl \gset
+  $q$select __APP__.inspection_template_save(null, '{"type_code":"padlock","name":"UJI Template","object_kinds":["toolkit"],"items":[" "]}'::jsonb)$q$, 'P0001', '%1 sampai 100%');
+select (__APP__.inspection_template_save(null, '{"type_code":"padlock","name":"UJI Template Padlock","object_kinds":["toolkit"],"items":["Padlock personal terpasang","Tag LOTO terisi","Kunci disimpan pemilik"]}'::jsonb) ->> 'id') as tpl \gset
 select zz_test.check('L2c template tersimpan dengan 3 butir',
   (select count(*) from __APP__.inspection_template_items where template_id = :'tpl') = 3);
-select __APP__.inspection_template_save(:'tpl', '{"type_code":"padlock","name":"UJI Template Padlock","items":["Padlock personal terpasang","Tag LOTO terisi","Kunci disimpan pemilik","Area diberi barikade"]}'::jsonb);
+select __APP__.inspection_template_save(:'tpl', '{"type_code":"padlock","name":"UJI Template Padlock","object_kinds":["toolkit"],"items":["Padlock personal terpasang","Tag LOTO terisi","Kunci disimpan pemilik","Area diberi barikade"]}'::jsonb);
 select zz_test.check('L2d ubah template mengganti butir',
   (select count(*) from __APP__.inspection_template_items where template_id = :'tpl') = 4);
 reset role;
@@ -55,19 +56,19 @@ reset role;
 select zz_test.login('karyawan@demo.lourdes.test');
 set role authenticated;
 select zz_test.expect_error('L3a karyawan tidak bisa menjadwalkan',
-  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'area_id', %L,
-    'planned_at', (now() + interval '1 day')::text, 'inspector_id', %L))$q$, :'tpl', :'site', :'area', :'u_pengawas'), '42501');
+  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'object_ids', jsonb_build_array(%L),
+    'planned_at', (now() + interval '1 day')::text, 'inspector_id', %L))$q$, :'tpl', :'site', :'obj', :'u_pengawas'), '42501');
 reset role;
 select zz_test.login('hse@demo.lourdes.test');
 set role authenticated;
-select zz_test.expect_error('L3b area site lain ditolak',
-  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'area_id', %L,
-    'planned_at', (now() + interval '1 day')::text, 'inspector_id', %L))$q$, :'tpl', :'site', :'area2', :'u_pengawas'), 'P0001', '%area site%');
+select zz_test.expect_error('L3b unit site lain ditolak',
+  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'object_ids', jsonb_build_array(%L),
+    'planned_at', (now() + interval '1 day')::text, 'inspector_id', %L))$q$, :'tpl', :'site2', :'obj', :'u_pengawas'), 'P0001', '%tidak%');
 select zz_test.expect_error('L3c tanggal terlalu lampau ditolak',
-  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'area_id', %L,
-    'planned_at', (now() - interval '30 days')::text, 'inspector_id', %L))$q$, :'tpl', :'site', :'area', :'u_pengawas'), 'P0001', '%tidak valid%');
-select __APP__.inspection_schedule(jsonb_build_object('template_id', :'tpl', 'location_id', :'site', 'area_id', :'area',
-  'planned_at', (now() + interval '1 day')::text, 'inspector_id', :'u_pengawas', 'object_text', 'Toolkit #3')) as r \gset
+  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'object_ids', jsonb_build_array(%L),
+    'planned_at', (now() - interval '30 days')::text, 'inspector_id', %L))$q$, :'tpl', :'site', :'obj', :'u_pengawas'), 'P0001', '%tidak valid%');
+select __APP__.inspection_schedule(jsonb_build_object('template_id', :'tpl', 'location_id', :'site', 'object_ids', jsonb_build_array(:'obj'),
+  'planned_at', (now() + interval '1 day')::text, 'inspector_id', :'u_pengawas')) as r \gset
 select (:'r'::jsonb ->> 'id') as ins, (:'r'::jsonb ->> 'code') as ins_code \gset
 select zz_test.check('L3d nomor INS-YYYY-NNNN, pemeriksa dinotifikasi, status scheduled',
   :'ins_code' ~ ('^INS-' || to_char(now() at time zone 'Asia/Jakarta', 'YYYY') || '-\d{4}$')
@@ -133,7 +134,7 @@ select zz_test.check('L5a Tugas Saya HSE memuat verifikasi inspeksi',
   exists (select 1 from __APP__.my_tasks() where kind = 'inspection_verify' and ref_id = :'ins'));
 select __APP__.inspection_verify(:'ins', 'Hasil sesuai');
 select zz_test.check('L5b diverifikasi HSE lain', (select status = 'verified' and verified_by = :'u_hse' from __APP__.inspections where id = :'ins'));
-select __APP__.inspection_schedule(jsonb_build_object('template_id', :'tpl', 'location_id', :'site', 'area_id', :'area',
+select __APP__.inspection_schedule(jsonb_build_object('template_id', :'tpl', 'location_id', :'site', 'object_ids', jsonb_build_array(:'obj'),
   'planned_at', (now() + interval '3 days')::text, 'inspector_id', :'u_pengawas')) ->> 'id' as ins2 \gset
 select zz_test.expect_error('L5c batal tanpa alasan ditolak',
   format($q$select __APP__.inspection_cancel(%L, ' ')$q$, :'ins2'), 'P0001', '%Alasan%');

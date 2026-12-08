@@ -1197,7 +1197,18 @@ begin
   if v_site is null or exists (select 1 from __APP__.inspection_objects) then
     return;
   end if;
-  update __APP__.inspection_templates set object_kinds = '{apar,p3k}' where type_code = 'first_aid_fire' and object_kinds = '{}';
+  -- 36: setiap template wajib punya jenis objek → jenis demo untuk template lain
+  insert into __APP__.master_items (kind, code, name, description, sort_order) values
+    ('inspection_object_kind', 'toolkit', 'Toolkit LOTO', 'Toolkit padlock & tag LOTO personal', 30),
+    ('inspection_object_kind', 'lv', 'Light Vehicle', 'Kendaraan ringan operasional', 40),
+    ('inspection_object_kind', 'alat', 'Peralatan Kerja', 'Peralatan tangan, alat listrik, alat angkat', 50),
+    ('inspection_object_kind', 'unit', 'Unit Alat Berat', 'Unit yang dikerjakan maintenance', 60),
+    ('inspection_object_kind', 'areakerja', 'Area Kerja', 'Area yang diaudit/diobservasi', 70)
+  on conflict (kind, code) do nothing;
+  update __APP__.inspection_templates t set object_kinds = x.kinds
+    from (values ('first_aid_fire', '{apar,p3k}'::text[]), ('padlock', '{toolkit}'), ('lv', '{lv}'), ('work_equipment', '{alat}'),
+                 ('maintenance_obs', '{unit}'), ('internal_audit', '{areakerja}')) as x(type_code, kinds)
+   where t.type_code = x.type_code and t.object_kinds = '{}';
   insert into __APP__.inspection_objects (company_code, kind_code, area_id, name, spec, expires_on, legacy_label, created_by)
   select 'GMI', x.kind, a.id, x.name, x.spec, current_date + x.days, x.legacy, (select id from public.profiles where email = 'admin@demo.lourdes.test')
     from (values
@@ -1207,7 +1218,17 @@ begin
       ('apar', 'Bay 3', 'Tiang tengah Bay 3', 'Powder 9 kg', 300, null),
       ('apar', 'Pit Area', 'Pos pengawas pit', 'Powder 6 kg', 150, null),
       ('p3k', 'Workshop Service', 'Ruang istirahat workshop', 'Kotak tipe B', 90, null),
-      ('p3k', 'Pit Area', 'Pos pengawas pit', 'Kotak tipe A', 25, null)
+      ('p3k', 'Pit Area', 'Pos pengawas pit', 'Kotak tipe A', 25, null),
+      ('toolkit', 'Workshop Service', 'Toolkit LOTO tim mekanik shift A', 'Padlock merah 6 buah', null, 'Toolkit #3'),
+      ('toolkit', 'Workshop Service', 'Toolkit LOTO tim elektrik', 'Padlock kuning 4 buah', null, null),
+      ('lv', 'Hauling Road', 'LV patroli pengawas', 'Toyota Hilux 4x4', null, 'LV-07'),
+      ('lv', 'Hauling Road', 'LV angkut crew', 'Mitsubishi Strada', null, 'LV-12'),
+      ('alat', 'Bay 3', 'Mesin bubut Bay 3', 'Lathe 2 m', null, null),
+      ('alat', 'Workshop Service', 'Rak sling & shackle workshop', 'Sling 2-10 ton', 60, null),
+      ('unit', 'Pit Area', 'Excavator PC2000', 'Komatsu PC2000', null, 'E5126'),
+      ('unit', 'Bay 3', 'Dump truck HD785', 'Komatsu HD785', null, null),
+      ('areakerja', 'Workshop Service', 'Workshop Service (seluruh area)', null, null, null),
+      ('areakerja', 'Pit Area', 'Pit Area (seluruh area)', null, null, null)
     ) as x(kind, area, name, spec, days, legacy)
     join __APP__.areas a on a.location_id = v_site and a.name = x.area
    order by x.kind, x.area, x.name;

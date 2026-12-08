@@ -20,7 +20,7 @@ export default async function TemplateUbahPage({ params }: PageProps<"/inspeksi/
   return (
     <TemplateForm
       id={tpl.id}
-      initial={{ name: tpl.name, typeCode: tpl.typeCode, objectLabel: tpl.objectLabel, objectKinds: tpl.objectKinds, findingCategory: tpl.findingCategory, isActive: tpl.isActive, items: tpl.items }}
+      initial={{ name: tpl.name, typeCode: tpl.typeCode, objectKinds: tpl.objectKinds, findingCategory: tpl.findingCategory, isActive: tpl.isActive, items: tpl.items }}
       // jenis/kategori nonaktif yang sudah dipakai template tetap bisa dipilih
       types={masters.inspectionTypes.filter((t) => t.isActive || t.value === tpl.typeCode).map((t) => ({ value: t.value, label: t.label }))}
       categories={masters.findingCategories.filter((t) => t.isActive || t.value === tpl.findingCategory).map((t) => ({ value: t.value, label: t.label }))}

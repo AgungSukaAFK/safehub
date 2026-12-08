@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Content } from "@/components/list/content";
+import { MasterShortcut } from "@/components/master-shortcut";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
@@ -43,11 +44,14 @@ export default async function TemuanPage({ searchParams }: PageProps<"/temuan">)
         title="Temuan & PICA"
         description={`Pantau temuan, tindakan perbaikan, dan proses verifikasi · ${siteLabel}`}
         actions={
-          canCreate && (
-            <Link href="/temuan/baru" className={buttonVariants()}>
-              <Plus /> Temuan Baru
-            </Link>
-          )
+          <>
+            <MasterShortcut kinds={["kategori-temuan", "tingkat-risiko", "area"]} />
+            {canCreate && (
+              <Link href="/temuan/baru" className={buttonVariants()}>
+                <Plus /> Temuan Baru
+              </Link>
+            )}
+          </>
         }
       />
       <TemuanStatsView stats={stats} />

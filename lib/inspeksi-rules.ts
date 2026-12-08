@@ -57,22 +57,14 @@ const optText = (max: number) =>
 
 // Template berjenis objek: kirim `object_ids` (1-100 unit, satu inspeksi per unit; area dari unit).
 // Template tanpa jenis objek: `area_id` wajib + `object_text` opsional (perilaku lama).
-export const scheduleSchema = z
-  .object({
-    template_id: uuid.or(z.literal("")).refine((v) => !!v, "Pilih jenis inspeksi"),
-    location_id: uuid,
-    area_id: uuid.or(z.literal("")).optional(),
-    object_ids: z.array(uuid).max(100, "Maksimal 100 unit sekali jadwal").optional(),
-    planned_at: z.string().min(1, "Tanggal & waktu wajib diisi").refine((v) => !Number.isNaN(Date.parse(v)), "Tanggal tidak valid"),
-    inspector_id: uuid.or(z.literal("")).refine((v) => !!v, "Pemeriksa wajib dipilih"),
-    object_text: optText(120),
-    company_code: z.string().max(16).optional().nullable(),
-  })
-  .superRefine((v, ctx) => {
-    if (v.object_ids) {
-      if (v.object_ids.length === 0) ctx.addIssue({ code: "custom", path: ["object_ids"], message: "Pilih minimal satu unit" });
-    } else if (!v.area_id) ctx.addIssue({ code: "custom", path: ["area_id"], message: "Lokasi wajib dipilih" });
-  });
+export const scheduleSchema = z.object({
+  template_id: uuid.or(z.literal("")).refine((v) => !!v, "Pilih jenis inspeksi"),
+  location_id: uuid,
+  object_ids: z.array(uuid).min(1, "Pilih minimal satu unit").max(100, "Maksimal 100 unit sekali jadwal"),
+  planned_at: z.string().min(1, "Tanggal & waktu wajib diisi").refine((v) => !Number.isNaN(Date.parse(v)), "Tanggal tidak valid"),
+  inspector_id: uuid.or(z.literal("")).refine((v) => !!v, "Pemeriksa wajib dipilih"),
+  company_code: z.string().max(16).optional().nullable(),
+});
 export type ScheduleInput = z.input<typeof scheduleSchema>;
 
 export const answerSchema = z.object({
@@ -97,8 +89,7 @@ export type SubmitFindingInput = z.input<typeof submitFindingSchema>;
 export const templateSchema = z.object({
   type_code: z.string().min(1, "Pilih jenis inspeksi"),
   name: z.string().trim().min(3, "Nama minimal 3 karakter").max(120),
-  object_label: optText(60),
-  object_kinds: z.array(z.string().regex(/^[a-z][a-z0-9]{1,11}$/)).max(10, "Maksimal 10 jenis objek").default([]),
+  object_kinds: z.array(z.string().regex(/^[a-z][a-z0-9]{1,11}$/)).min(1, "Pilih minimal satu jenis objek").max(10, "Maksimal 10 jenis objek"),
   finding_category: z.string().min(1, "Pilih kategori temuan"),
   is_active: z.boolean().default(true),
   items: z.array(z.string().trim().max(500)).max(100),

@@ -1,5 +1,5 @@
 -- =====================================================================================
--- Uji 35: objek inspeksi (jenis objek, ID otomatis, template ↔ jenis, jadwal banyak unit).
+-- Uji 35-36: objek inspeksi (jenis objek, ID otomatis, template ↔ jenis wajib, jadwal banyak unit).
 -- =====================================================================================
 \set ON_ERROR_STOP on
 set client_min_messages = notice;
@@ -65,6 +65,9 @@ set role authenticated;
 select zz_test.expect_error('O4a jenis objek tak dikenal ditolak',
   $q$select __APP__.inspection_template_save(null, '{"type_code":"first_aid_fire","name":"UJI Objek X","object_kinds":["xyz"],"items":["Butir uji satu"]}'::jsonb)$q$,
   'P0001', '%Jenis objek%');
+select zz_test.expect_error('O4a2 template tanpa jenis objek ditolak (36)',
+  $q$select __APP__.inspection_template_save(null, '{"type_code":"first_aid_fire","name":"UJI Objek Kosong","object_kinds":[],"items":["Butir uji satu"]}'::jsonb)$q$,
+  'P0001', '%minimal satu jenis objek%');
 select (__APP__.inspection_template_save(null, '{"type_code":"first_aid_fire","name":"UJI APAR Bulanan","object_kinds":["apar","apar"],"items":["Segel utuh","Tekanan hijau"]}'::jsonb) ->> 'id') as tpl \gset
 select zz_test.check('O4b template menyimpan jenis objek (tanpa duplikat)',
   (select object_kinds from __APP__.inspection_templates where id = :'tpl') = '{apar}');
@@ -99,12 +102,15 @@ select zz_test.check('O4g satu notifikasi ringkas ke pemeriksa untuk banyak unit
   and exists (select 1 from __APP__.notifications where id = (:'res'::jsonb -> 'notification_ids' ->> 0)::uuid
                 and user_id = :'u_hse' and title like '2 inspeksi dijadwalkan%' and href = '/tugas'));
 
--- template lama tanpa jenis objek tetap memakai area + teks bebas
-select id as tpl_old from __APP__.inspection_templates where object_kinds = '{}' and is_active order by name limit 1 \gset
+-- template lama tanpa jenis objek (dibuat sebelum 36) tidak bisa dijadwalkan sampai jenisnya diisi
+insert into __APP__.inspection_templates (type_code, name, finding_category) values ('lv', 'UJI Template Lama', 'operational_safety')
+returning id as tpl_old \gset
 select zz_test.login('pengawas@demo.lourdes.test');
 set role authenticated;
-select (__APP__.inspection_schedule(jsonb_build_object('template_id', :'tpl_old', 'location_id', :'site', 'area_id', :'area',
-  'planned_at', (now() + interval '1 day')::text, 'inspector_id', :'u_pengawas', 'object_text', 'LV-12')) ->> 'id') as ins_old \gset
-select zz_test.check('O4h template tanpa jenis objek: perilaku lama (area + objek teks)',
-  exists (select 1 from __APP__.inspections where id = :'ins_old' and object_id is null and object_text = 'LV-12' and area_id = :'area'));
+select zz_test.expect_error('O4h template tanpa jenis objek tidak bisa dijadwalkan (36)',
+  format($q$select __APP__.inspection_schedule(jsonb_build_object('template_id', %L, 'location_id', %L, 'area_id', %L,
+    'planned_at', (now() + interval '1 day')::text, 'inspector_id', %L, 'object_text', 'LV-12'))$q$, :'tpl_old', :'site', :'area', :'u_pengawas'),
+  'P0001', '%belum punya jenis objek%');
 reset role;
+select zz_test.check('O4i seed demo: semua template aktif punya jenis objek',
+  not exists (select 1 from __APP__.inspection_templates where is_active and object_kinds = '{}' and name <> 'UJI Template Lama'));

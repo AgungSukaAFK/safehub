@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Content } from "@/components/list/content";
+import { MasterShortcut } from "@/components/master-shortcut";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
@@ -26,11 +27,14 @@ export default async function ObservasiPage({ searchParams }: PageProps<"/observ
         title="Observasi KTA/TTA"
         description={`Kondisi dan tindakan tidak aman yang diamati di lapangan · ${label}`}
         actions={
-          canReport && (
-            <Link href="/observasi/baru" className={buttonVariants()}>
-              <Plus /> Lapor Observasi
-            </Link>
-          )
+          <>
+            <MasterShortcut kinds={["area", "tingkat-risiko"]} />
+            {canReport && (
+              <Link href="/observasi/baru" className={buttonVariants()}>
+                <Plus /> Lapor Observasi
+              </Link>
+            )}
+          </>
         }
       />
       <Content>

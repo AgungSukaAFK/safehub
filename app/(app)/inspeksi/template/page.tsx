@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { Content } from "@/components/list/content";
+import { MasterShortcut } from "@/components/master-shortcut";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
@@ -25,9 +26,12 @@ export default async function TemplateListPage() {
         title="Template Inspeksi"
         description="Checklist per jenis inspeksi. Perubahan hanya berlaku untuk inspeksi yang dimulai sesudahnya."
         actions={
-          <Link href="/inspeksi/template/baru" className={buttonVariants()}>
-            <Plus /> Template Baru
-          </Link>
+          <>
+            <MasterShortcut kinds={["jenis-inspeksi", "jenis-objek", "objek-inspeksi", "kategori-temuan"]} />
+            <Link href="/inspeksi/template/baru" className={buttonVariants()}>
+              <Plus /> Template Baru
+            </Link>
+          </>
         }
       />
       <Content>
@@ -40,7 +44,13 @@ export default async function TemplateListPage() {
                 <Link href={`/inspeksi/template/${t.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
                   <span className={cn("rounded-md border px-2 py-0.5 text-xs font-medium", typeChipClass(t.typeColor))}>{t.typeLabel}</span>
                   <span className="min-w-0 flex-1 font-medium">{t.name}</span>
-                  {t.objectKindLabels.length > 0 && <span className="text-xs text-muted-foreground">Objek: {t.objectKindLabels.join(", ")}</span>}
+                  {t.objectKindLabels.length > 0 ? (
+                    <span className="text-xs text-muted-foreground">Objek: {t.objectKindLabels.join(", ")}</span>
+                  ) : (
+                    <span className="rounded-md border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-xs text-amber-700 dark:text-amber-300">
+                      Belum ada jenis objek: belum bisa dijadwalkan
+                    </span>
+                  )}
                   <span className="text-xs text-muted-foreground">{t.itemCount} butir</span>
                   {!t.isActive && <span className="rounded-md border px-2 py-0.5 text-xs text-muted-foreground">Nonaktif</span>}
                 </Link>

@@ -263,12 +263,17 @@ Spesifikasi & keputusan sendiri T1-T9: [docs/spec/fase-2-inspeksi-dashboard.md](
 - **Objek Inspeksi** (2026-12-08, `db/app/35_inspeksi_objek.sql`, uji `db/tests/24_inspeksi_objek.sql`): jenis objek = master_items kind
   `inspection_object_kind` (kode `^[a-z][a-z0-9]{1,11}$` = awalan ID; Master Data → Jenis Objek). Unit = `inspection_objects` (Master Data →
   Objek Inspeksi, admin, tulis langsung + RLS): ID otomatis per (perusahaan, jenis) oleh trigger `inspection_objects_guard` (`APAR-0001`; ID/jenis/
-  perusahaan tetap; site = turunan area). Template `object_kinds text[]`: terisi = jadwal WAJIB memilih unit (`object_ids`, maks. 100, satu inspeksi
-  per unit, area dari unit, SATU notifikasi ringkas bila > 1); kosong = perilaku lama (area + `object_text` bebas). `inspections.object_id` +
-  `object_text` = snapshot "ID · lokasi". Halaman unit `/inspeksi/objek/[id]` (riwayat inspeksi) = calon tujuan QR (cetak/scan QR BELUM).
+  perusahaan tetap; site = turunan area). Template `object_kinds text[]` WAJIB >= 1 (36_inspeksi_objek_wajib.sql, keputusan user): jadwal SELALU
+  memilih unit (`object_ids`, maks. 100, satu inspeksi per unit, area dari unit, SATU notifikasi ringkas bila > 1); template lama tanpa jenis objek
+  ditolak RPC dan di UI diberi peringatan + tautan ke form template. `object_label` template tidak dipakai lagi (field "Unit"). Inspeksi lama
+  (teks bebas, tanpa `object_id`) tetap apa adanya. `inspections.object_id` + `object_text` = snapshot "ID · lokasi". Halaman unit `/inspeksi/objek/[id]` (riwayat inspeksi) = calon tujuan QR (cetak/scan QR BELUM).
   Master generik kini mendukung field `date`, opsi `areas`/`objectKinds`, kolom `linkBase`, `nameLabel`, pencarian client (> 10 baris).
-  Produksi: serah-terima `db/out/supabase/inspeksi-objek-20261208/`, terpasang di lourdes-db `6ec7486` (2026-12-08). Template produksi belum diberi
-  `object_kinds` (diisi admin/HSE di form template). `types/database.ts` untuk 35 diedit manual: jalankan ulang `npm run db:types` di Supabase lokal.
+  Produksi: serah-terima `db/out/supabase/inspeksi-objek-20261208/`, terpasang di lourdes-db `6ec7486` (2026-12-08). 36 = serah-terima
+  `db/out/supabase/inspeksi-objek-wajib-20261208/`, terpasang di lourdes-db `45f0927` (2026-12-08). Saat itu produksi punya 1 template aktif
+  TANPA `object_kinds` (tidak bisa dijadwalkan sampai diisi admin/HSE) dan 2 unit objek. `types/database.ts` untuk 35 diedit manual: jalankan ulang `npm run db:types` di Supabase lokal.
+- **Pintasan Master Data** (admin saja): `MasterShortcut kinds={[...]}` (`components/master-shortcut.tsx`) di PageHeader halaman yang isiannya dari
+  Master Data (Inspeksi, Template, Kejadian, Temuan, Observasi, APD); `MasterInlineLink` di dalam form/kosong-state. Tautan membawa `dari=<path>` →
+  `/master` menampilkan "Kembali (ke <menu>)" dan mempertahankan `dari` di tab jenis. Halaman baru yang memakai master: tambahkan pintasannya.
 - **Belum dibangun (fase 2)**: ekspor Excel/cetak inspeksi, jadwal berulang, blok Beranda yang datanya belum ada
   (Manpower, Kepatuhan Dokumen, TSP, Health, Maintenance, Isu Terbuka, Perlu Perhatian).
 

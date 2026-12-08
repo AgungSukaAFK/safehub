@@ -130,7 +130,7 @@ export function InspeksiDetailView({
         <Info icon={CalendarClock} label="Rencana" value={`${formatDateTime(doc.plannedAt)}`} />
         <Info icon={User} label="Pemeriksa" value={doc.inspector ? <UserProfileCard userId={doc.inspector.id} name={doc.inspector.name} avatarUrl={doc.inspector.avatarUrl} size="xs" /> : "-"} />
         <Info
-          label={doc.objectId ? "Objek" : (doc.objectLabel ?? "Objek")}
+          label={doc.objectId ? "Unit" : "Objek"}
           value={
             doc.objectId ? (
               <Link href={`/inspeksi/objek/${doc.objectId}`} className="text-primary hover:underline">

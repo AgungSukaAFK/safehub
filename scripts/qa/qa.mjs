@@ -194,6 +194,10 @@ try {
     await page.eval(`document.querySelector('a[href^="/inspeksi/objek/"]')?.click()`);
     await new Promise((r) => setTimeout(r, 2500));
     check("objek inspeksi: halaman unit (tujuan QR) memuat data + riwayat", (await page.text()).includes("Riwayat Inspeksi") && (await page.eval("location.pathname")).startsWith("/inspeksi/objek/"), await page.eval("location.href"));
+    await visit(page, "/inspeksi", 2000);
+    check("pintasan master: admin melihat tombol Master Data di Inspeksi", await page.eval(`[...document.querySelectorAll('button')].some((b) => b.innerText.includes('Master Data'))`));
+    await visit(page, "/master?jenis=objek-inspeksi&dari=%2Finspeksi", 1500);
+    check("pintasan master: Master Data menampilkan Kembali ke halaman asal", (await page.text()).includes("Kembali ke Inspeksi & Observasi"));
     await visit(page, "/pengguna?fungsi=hse_senior");
     const pt = await page.text();
     check("pengguna: filter fungsi K3", pt.includes("Yusuf Ramadhan") && !pt.includes("Rudi Hartono"));
@@ -593,10 +597,10 @@ try {
     const hseDb = await asUser(USER("hse"), APP_ID);
     const { data: tpl } = await hseDb.from("inspection_templates").select("id").eq("name", "Inspeksi Padlock").maybeSingle();
     const { data: site } = await hseDb.schema("public").from("locations").select("id").eq("name", "Site MIFA").maybeSingle();
-    const { data: area } = await hseDb.from("areas").select("id").eq("location_id", site?.id).eq("name", "Workshop Service").maybeSingle();
+    const { data: unit } = await hseDb.from("inspection_objects").select("id").eq("code", "TOOLKIT-0001").maybeSingle();
     const { data: me } = await hseDb.schema("public").from("profiles").select("id").eq("email", USER("pengawas")).maybeSingle();
     const { data: sched, error: schedErr } = await hseDb.rpc("inspection_schedule", {
-      p: { template_id: tpl?.id, location_id: site?.id, area_id: area?.id, planned_at: new Date(Date.now() + 86_400_000).toISOString(), inspector_id: me?.id, object_text: "QA Toolkit" },
+      p: { template_id: tpl?.id, location_id: site?.id, object_ids: [unit?.id], planned_at: new Date(Date.now() + 86_400_000).toISOString(), inspector_id: me?.id },
     });
     check("inspeksi QA: jadwal dibuat lewat RPC", !!sched?.id && !schedErr, schedErr?.message);
     if (sched?.id) {

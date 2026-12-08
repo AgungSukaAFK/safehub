@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { Check, Loader2, Save } from "lucide-react";
 import { ChecklistItemsEditor, type ItemRow } from "./items-editor";
 import { Field } from "@/components/form-bits";
+import { MasterInlineLink } from "@/components/master-shortcut";
+import { useApp } from "@/components/providers/app-context";
 import { SearchableSelect, type SelectOption } from "@/components/form/searchable-select";
 import { Content } from "@/components/list/content";
 import { Button } from "@/components/ui/button";
@@ -25,7 +27,7 @@ export function TemplateForm({
   objectKinds,
 }: {
   id: string | null;
-  initial: { name: string; typeCode: string; objectLabel: string; objectKinds: string[]; findingCategory: string; isActive: boolean; items: string[] };
+  initial: { name: string; typeCode: string; objectKinds: string[]; findingCategory: string; isActive: boolean; items: string[] };
   types: SelectOption[];
   categories: SelectOption[];
   /** jenis objek inspeksi (Master Data → Jenis Objek) */
@@ -33,6 +35,8 @@ export function TemplateForm({
 }) {
   const router = useRouter();
   const online = useOnline();
+  const { access } = useApp();
+  const isAdmin = access.role === "admin" || access.platformAdmin;
   const [v, setV] = useState(() => ({ ...initial, rows: initial.items.map((text, i): ItemRow => ({ key: `i${i}`, text })) }));
   const [state, setState] = useState<FormState | null>(null);
   const [pending, setPending] = useState(false);
@@ -46,7 +50,6 @@ export function TemplateForm({
     const res = await saveTemplateAction(id, {
       type_code: v.typeCode,
       name: v.name,
-      object_label: v.objectKinds.length ? null : v.objectLabel,
       object_kinds: v.objectKinds,
       finding_category: v.findingCategory,
       is_active: v.isActive,
@@ -76,16 +79,13 @@ export function TemplateForm({
           </Field>
           <Field
             label="Jenis objek yang diperiksa"
+            required
             className="sm:col-span-2"
             error={err("object_kinds")}
-            hint={
-              v.objectKinds.length
-                ? "Saat menjadwalkan, unit dipilih dari daftar Master Data → Objek Inspeksi (bisa banyak unit sekaligus)."
-                : "Kosongkan bila inspeksi tidak per unit (mis. inspeksi area atau unit LV)."
-            }
+            hint="Saat menjadwalkan, unit dipilih dari daftar Master Data → Objek Inspeksi (bisa banyak unit sekaligus). Jenis objek tidak ada di daftar? Tambahkan dulu di Master Data → Jenis Objek."
           >
             {objectKinds.length === 0 ? (
-              <p className="text-sm text-muted-foreground">Belum ada jenis objek. Admin menambahkannya di Master Data → Jenis Objek.</p>
+              <p className="text-sm text-muted-foreground">Belum ada jenis objek. {isAdmin ? "Tambahkan" : "Admin menambahkannya"} di Master Data → Jenis Objek.</p>
             ) : (
               <div className="flex flex-wrap gap-1.5" role="group" aria-label="Jenis objek yang diperiksa">
                 {objectKinds.map((k) => {
@@ -108,12 +108,11 @@ export function TemplateForm({
                 })}
               </div>
             )}
+            <span className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1">
+              <MasterInlineLink kind="jenis-objek">Kelola jenis objek</MasterInlineLink>
+              <MasterInlineLink kind="objek-inspeksi">Kelola unit (Objek Inspeksi)</MasterInlineLink>
+            </span>
           </Field>
-          {v.objectKinds.length === 0 && (
-            <Field label="Label objek (teks bebas)" htmlFor="tp-object" hint="Mis. Nomor unit LV. Opsional; diisi manual saat menjadwalkan.">
-              <Input id="tp-object" value={v.objectLabel} maxLength={60} onChange={(e) => set("objectLabel", e.target.value)} className="text-base md:text-sm" />
-            </Field>
-          )}
           <label className="flex items-center justify-between gap-3 rounded-lg border p-3">
             <span className="text-sm font-medium">Template aktif</span>
             <Switch checked={v.isActive} onCheckedChange={(c) => set("isActive", c)} aria-label="Template aktif" />
@@ -127,7 +126,7 @@ export function TemplateForm({
         <Button type="button" variant="outline" onClick={() => router.push("/inspeksi/template")}>
           Batal
         </Button>
-        <Button type="button" onClick={save} disabled={pending || !online || items.length === 0 || !v.name.trim()}>
+        <Button type="button" onClick={save} disabled={pending || !online || items.length === 0 || !v.name.trim() || v.objectKinds.length === 0}>
           {pending ? <Loader2 className="animate-spin" /> : <Save />} Simpan Template
         </Button>
       </div>

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { Plus } from "lucide-react";
 import { Content } from "@/components/list/content";
+import { MasterShortcut } from "@/components/master-shortcut";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
@@ -37,11 +38,14 @@ export default async function KejadianPage({ searchParams }: PageProps<"/kejadia
         title="Kejadian & Investigasi"
         description={`${mineOnly ? "Laporan Anda" : "Kelola laporan kejadian dari klasifikasi hingga penutupan"} · ${siteLabel}`}
         actions={
-          canReport && (
-            <Link href="/kejadian/lapor" className={buttonVariants()}>
-              <Plus /> Lapor Kejadian
-            </Link>
-          )
+          <>
+            <MasterShortcut kinds={["kategori-kejadian", "tingkat-risiko", "area", "mitra"]} />
+            {canReport && (
+              <Link href="/kejadian/lapor" className={buttonVariants()}>
+                <Plus /> Lapor Kejadian
+              </Link>
+            )}
+          </>
         }
       />
       <Content>

@@ -24,14 +24,20 @@ export async function saveMasterAction(kind: string, id: string | null, input: R
 
   const supabase = await createClient();
   const q = supabase.from(t.table);
+  const cols = t.table === "inspection_objects" ? "id, code" : "id";
   const { data, error } = id
-    ? await q.update(values as never).eq("id", id).select("id")
-    : await q.insert(values as never).select("id");
+    ? await q.update(values as never).eq("id", id).select(cols)
+    : await q.insert(values as never).select(cols);
   if (error) {
     if (error.code === "23505") return fail(`${MASTER_CONFIG[kind].label} dengan nama/kode ini sudah ada.`, { name: ["Sudah dipakai"] });
     return dbError(error);
   }
   if (!data?.length) return fail("Perubahan tidak tersimpan. Muat ulang halaman lalu coba lagi.");
   revalidatePath("/master");
+  if (t.table === "inspection_objects") {
+    revalidatePath("/inspeksi");
+    const code = (data[0] as { code?: string }).code;
+    if (!id && code) return ok(`Objek ${code} ditambahkan.`);
+  }
   return ok(id ? `${MASTER_CONFIG[kind].label} diperbarui.` : `${MASTER_CONFIG[kind].label} ditambahkan.`);
 }

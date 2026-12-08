@@ -188,6 +188,12 @@ try {
     check("master: tingkat risiko dari seed", (await page.text()).includes("Kritis"));
     await visit(page, "/master?jenis=site");
     check("master: site baca saja (tanpa tombol Tambah)", !(await page.text()).includes("Tambah"));
+    await visit(page, "/master?jenis=objek-inspeksi", 2000);
+    const ot = await page.text();
+    check("master: objek inspeksi ber-ID otomatis + chip kedaluwarsa", ot.includes("APAR-0001") && ot.includes("P3K-0001") && ot.includes("Kedaluwarsa"), ot.slice(0, 160));
+    await page.eval(`document.querySelector('a[href^="/inspeksi/objek/"]')?.click()`);
+    await new Promise((r) => setTimeout(r, 2500));
+    check("objek inspeksi: halaman unit (tujuan QR) memuat data + riwayat", (await page.text()).includes("Riwayat Inspeksi") && (await page.eval("location.pathname")).startsWith("/inspeksi/objek/"), await page.eval("location.href"));
     await visit(page, "/pengguna?fungsi=hse_senior");
     const pt = await page.text();
     check("pengguna: filter fungsi K3", pt.includes("Yusuf Ramadhan") && !pt.includes("Rudi Hartono"));
@@ -350,7 +356,8 @@ try {
     await visit(page, "/inspeksi?tampilan=daftar", 1500);
     check("inspeksi: mode daftar memuat nomor INS-", (await page.text()).includes("INS-"));
     await visit(page, "/inspeksi/template", 1500);
-    check("template inspeksi: daftar template HSE", (await page.text()).includes("Inspeksi Kotak P3K & APAR"));
+    const tt = await page.text();
+    check("template inspeksi: daftar template HSE + jenis objek", tt.includes("Inspeksi Kotak P3K & APAR") && tt.includes("Objek: APAR, Kotak P3K"), tt.slice(0, 160));
     await loginPage(page, BASE, USER("karyawan"));
     await visit(page, "/inspeksi/template", 2500);
     check("template inspeksi: karyawan dialihkan", (await page.eval("location.pathname")) === "/inspeksi", await page.eval("location.href"));

@@ -260,6 +260,15 @@ Spesifikasi & keputusan sendiri T1-T9: [docs/spec/fase-2-inspeksi-dashboard.md](
 - **Gotcha UI**: `ConfirmDialog trigger` tidak boleh diberi `onClick` sendiri (menimpa pembuka dialog); toast di kanan
   bawah menutupi bar kirim sticky beberapa detik (QA menunggu toast hilang); kartu `col-span-12` tidak boleh berada di
   `grid` tanpa template (kolom implisit meluber di font XL) pakai `flex flex-col`.
+- **Objek Inspeksi** (2026-12-08, `db/app/35_inspeksi_objek.sql`, uji `db/tests/24_inspeksi_objek.sql`): jenis objek = master_items kind
+  `inspection_object_kind` (kode `^[a-z][a-z0-9]{1,11}$` = awalan ID; Master Data → Jenis Objek). Unit = `inspection_objects` (Master Data →
+  Objek Inspeksi, admin, tulis langsung + RLS): ID otomatis per (perusahaan, jenis) oleh trigger `inspection_objects_guard` (`APAR-0001`; ID/jenis/
+  perusahaan tetap; site = turunan area). Template `object_kinds text[]`: terisi = jadwal WAJIB memilih unit (`object_ids`, maks. 100, satu inspeksi
+  per unit, area dari unit, SATU notifikasi ringkas bila > 1); kosong = perilaku lama (area + `object_text` bebas). `inspections.object_id` +
+  `object_text` = snapshot "ID · lokasi". Halaman unit `/inspeksi/objek/[id]` (riwayat inspeksi) = calon tujuan QR (cetak/scan QR BELUM).
+  Master generik kini mendukung field `date`, opsi `areas`/`objectKinds`, kolom `linkBase`, `nameLabel`, pencarian client (> 10 baris).
+  Produksi: serah-terima `db/out/supabase/inspeksi-objek-20261208/`, terpasang di lourdes-db `6ec7486` (2026-12-08). Template produksi belum diberi
+  `object_kinds` (diisi admin/HSE di form template). `types/database.ts` untuk 35 diedit manual: jalankan ulang `npm run db:types` di Supabase lokal.
 - **Belum dibangun (fase 2)**: ekspor Excel/cetak inspeksi, jadwal berulang, blok Beranda yang datanya belum ada
   (Manpower, Kepatuhan Dokumen, TSP, Health, Maintenance, Isu Terbuka, Perlu Perhatian).
 

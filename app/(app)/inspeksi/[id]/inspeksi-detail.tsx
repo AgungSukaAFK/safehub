@@ -129,7 +129,18 @@ export function InspeksiDetailView({
         <Info icon={MapPin} label="Lokasi" value={`${doc.siteName} · ${doc.areaName}`} />
         <Info icon={CalendarClock} label="Rencana" value={`${formatDateTime(doc.plannedAt)}`} />
         <Info icon={User} label="Pemeriksa" value={doc.inspector ? <UserProfileCard userId={doc.inspector.id} name={doc.inspector.name} avatarUrl={doc.inspector.avatarUrl} size="xs" /> : "-"} />
-        <Info label={doc.objectLabel ?? "Objek"} value={doc.objectText ?? "-"} />
+        <Info
+          label={doc.objectId ? "Objek" : (doc.objectLabel ?? "Objek")}
+          value={
+            doc.objectId ? (
+              <Link href={`/inspeksi/objek/${doc.objectId}`} className="text-primary hover:underline">
+                {doc.objectText ?? "Lihat unit"}
+              </Link>
+            ) : (
+              (doc.objectText ?? "-")
+            )
+          }
+        />
       </div>
 
       {doc.status === "cancelled" && (

@@ -1,12 +1,15 @@
 "use client";
 
 // Tampilan Master Data generik: tabel ringkas + dialog tambah/ubah dari MASTER_CONFIG. Jumlah baris
-// master kecil (puluhan), jadi tanpa paginasi/kit list.
-import { useState, useTransition } from "react";
+// master kecil (puluhan; objek inspeksi bisa ratusan), jadi tanpa paginasi/kit list: cukup saring di client.
+import { useDeferredValue, useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { History, Info, Loader2, Pencil, Plus } from "lucide-react";
+import { History, Info, Loader2, Pencil, Plus, Search } from "lucide-react";
 import { ActivityLogDialog } from "@/components/detail/activity-log-dialog";
+import { ExpiryChip } from "@/components/expiry-chip";
 import { Field } from "@/components/form-bits";
+import { DatePicker } from "@/components/form/date-picker";
 import { Content } from "@/components/list/content";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -17,7 +20,7 @@ import { Switch } from "@/components/ui/switch";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Textarea } from "@/components/ui/textarea";
 import type { MasterOptions, MasterRow, MasterValue } from "@/lib/master";
-import { MASTER_CONFIG, MASTER_FIELD_LABELS, MASTER_TABLES, isEditableKind, type MasterField, type MasterKind } from "@/lib/master-rules";
+import { MASTER_CONFIG, MASTER_FIELD_LABELS, MASTER_TABLES, isEditableKind, type MasterField, type MasterKind, type MasterOptionSource } from "@/lib/master-rules";
 import type { FieldLabel } from "@/lib/person-types";
 import { STATUS_CLASSES, type StatusColor } from "@/lib/status";
 import { toast } from "@/lib/toast";
@@ -33,12 +36,29 @@ function ActiveBadge({ active }: { active: boolean }) {
   );
 }
 
-function optionsOf(f: { options?: { value: string; label: string }[]; optionsFrom?: "sites" | "companies" }, o: MasterOptions) {
+type OptionHolder = { options?: { value: string; label: string }[]; optionsFrom?: MasterOptionSource };
+
+function optionsOf(f: OptionHolder, o: MasterOptions) {
   return f.options ?? (f.optionsFrom ? o[f.optionsFrom] : []);
 }
 
-function display(key: string, v: MasterValue, col: { options?: { value: string; label: string }[]; optionsFrom?: "sites" | "companies" }, o: MasterOptions) {
+/** Teks polos satu sel (untuk pencarian). */
+function plain(key: string, v: MasterValue, col: OptionHolder, o: MasterOptions) {
+  if (v === null || v === "") return "";
+  const opts = optionsOf(col, o);
+  return opts.length ? (opts.find((x) => x.value === v)?.label ?? String(v)) : String(v);
+}
+
+function display(key: string, v: MasterValue, col: OptionHolder & { linkBase?: string }, o: MasterOptions, row: MasterRow) {
+  if (key === "expires_on" && row.expiry) return row.expiry.state === "none" ? <span className="text-muted-foreground">-</span> : <ExpiryChip expiry={row.expiry} />;
   if (v === null || v === "") return <span className="text-muted-foreground">-</span>;
+  if (col.linkBase) {
+    return (
+      <Link href={`${col.linkBase}/${row.id}`} className="font-mono text-xs font-medium text-primary hover:underline">
+        {String(v)}
+      </Link>
+    );
+  }
   if (key === "color") {
     const label = optionsOf(col, o).find((x) => x.value === v)?.label ?? String(v);
     return <span className={cn("inline-flex rounded-md border px-2 py-0.5 text-xs font-medium", STATUS_CLASSES[v as StatusColor]?.soft)}>{label}</span>;
@@ -51,11 +71,26 @@ function display(key: string, v: MasterValue, col: { options?: { value: string; 
 export function MasterView({ kind, rows, options }: { kind: MasterKind; rows: MasterRow[]; options: MasterOptions }) {
   const cfg = MASTER_CONFIG[kind];
   const [editing, setEditing] = useState<MasterRow | "new" | null>(null);
+  const [query, setQuery] = useState("");
+  const q = useDeferredValue(query.trim().toLowerCase());
   const logEntity = isEditableKind(kind) ? MASTER_TABLES[kind].table : null;
+  const searchable = rows.length > 10;
 
+  const shown = useMemo(() => {
+    if (!q) return rows;
+    const words = q.split(/\s+/);
+    return rows.filter((r) => {
+      const text = [r.name, ...cfg.columns.map((c) => plain(c.key, r.values[c.key] ?? null, c, options))].join(" ").toLowerCase();
+      return words.every((w) => text.includes(w));
+    });
+  }, [rows, q, cfg.columns, options]);
+
+  const statusMap = (opts: { value: string; label: string }[]) => Object.fromEntries(opts.map((s) => [s.value, { label: s.label }]));
   const fieldLabels: Record<string, FieldLabel> = {
     ...MASTER_FIELD_LABELS,
-    location_id: { label: "Site", format: "status", statuses: Object.fromEntries(options.sites.map((s) => [s.value, { label: s.label }])) },
+    location_id: { label: "Site", format: "status", statuses: statusMap(options.sites) },
+    area_id: { label: "Area", format: "status", statuses: statusMap(options.areas) },
+    kind_code: { label: "Jenis objek", format: "status", statuses: statusMap(options.objectKinds) },
   };
 
   return (
@@ -75,11 +110,24 @@ export function MasterView({ kind, rows, options }: { kind: MasterKind; rows: Ma
           <Info className="mt-0.5 size-4 shrink-0" /> {cfg.sourceNote}
         </p>
       )}
+      {searchable && (
+        <div className="relative max-w-sm">
+          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            placeholder={`Cari ${cfg.label.toLowerCase()}…`}
+            aria-label={`Cari ${cfg.label.toLowerCase()}`}
+            className="pl-8 text-base md:text-sm"
+          />
+        </div>
+      )}
       <div className="overflow-x-auto rounded-lg border">
         <Table className="min-w-[560px]">
           <TableHeader>
             <TableRow>
-              <TableHead>Nama</TableHead>
+              <TableHead>{cfg.nameLabel ?? "Nama"}</TableHead>
               {cfg.columns.map((c) => (
                 <TableHead key={c.key}>{c.label}</TableHead>
               ))}
@@ -88,18 +136,18 @@ export function MasterView({ kind, rows, options }: { kind: MasterKind; rows: Ma
             </TableRow>
           </TableHeader>
           <TableBody>
-            {rows.length === 0 && (
+            {shown.length === 0 && (
               <TableRow>
                 <TableCell colSpan={cfg.columns.length + 3} className="py-8 text-center text-muted-foreground">
-                  Belum ada data.
+                  {rows.length === 0 ? "Belum ada data." : "Tidak ada yang cocok dengan pencarian."}
                 </TableCell>
               </TableRow>
             )}
-            {rows.map((r) => (
+            {shown.map((r) => (
               <TableRow key={r.id} className={cn(!r.isActive && "opacity-70")}>
                 <TableCell className="font-medium">{r.name}</TableCell>
                 {cfg.columns.map((c) => (
-                  <TableCell key={c.key}>{display(c.key, r.values[c.key] ?? null, c, options)}</TableCell>
+                  <TableCell key={c.key}>{display(c.key, r.values[c.key] ?? null, c, options, r)}</TableCell>
                 ))}
                 <TableCell>
                   <ActiveBadge active={r.isActive} />
@@ -230,13 +278,17 @@ function FieldInput({
         </Select>
       ) : f.type === "textarea" ? (
         <Textarea id={id} value={String(value ?? "")} onChange={(e) => onChange(e.target.value)} maxLength={f.maxLength} rows={3} disabled={disabled} />
+      ) : f.type === "date" ? (
+        <DatePicker id={id} value={value ? String(value) : null} onValueChange={(v) => onChange(v ?? "")} disabled={disabled} invalid={!!error} />
       ) : f.type === "number" ? (
         <Input id={id} type="number" inputMode="numeric" value={value === null ? "" : String(value)} onChange={(e) => onChange(e.target.value === "" ? null : Number(e.target.value))} disabled={disabled} />
       ) : (
         <Input
           id={id}
           value={String(value ?? "")}
-          onChange={(e) => onChange(f.type === "code" ? e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") : e.target.value)}
+          onChange={(e) =>
+            onChange(f.type === "code" ? (f.codeNoUnderscore ? e.target.value.toLowerCase().replace(/[^a-z0-9]/g, "") : e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_")) : e.target.value)
+          }
           maxLength={f.maxLength}
           className={cn(f.type === "code" && "font-mono")}
           disabled={disabled}

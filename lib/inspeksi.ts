@@ -10,6 +10,7 @@ import {
   parseMonth,
   type InspectionView,
 } from "@/lib/inspeksi-rules";
+import { expiryOf, type Expiry } from "@/lib/expiry";
 import { getPeople } from "@/lib/people";
 import type { Person } from "@/lib/person-types";
 import { enumParam, listParam, textParam, type SearchParams } from "@/lib/search-params";
@@ -168,6 +169,8 @@ export type InspectionDetail = {
   typeCode: string;
   typeLabel: string;
   typeColor: string | null;
+  /** unit dari Master Data → Objek Inspeksi (null = objek teks bebas) */
+  objectId: string | null;
   objectText: string | null;
   objectLabel: string | null;
   plannedAt: string;
@@ -193,7 +196,7 @@ export async function getInspectionDetail(supabase: ServerClient, id: string): P
   const { data: d } = await supabase
     .from("inspections")
     .select(
-      "id, code, company_code, location_id, area_id, template_id, type_code, title, object_text, planned_at, inspector_id, status, started_at, submitted_at, verified_at, verified_by, verify_note, cancel_reason, summary, created_by, updated_at",
+      "id, code, company_code, location_id, area_id, template_id, type_code, title, object_id, object_text, planned_at, inspector_id, status, started_at, submitted_at, verified_at, verified_by, verify_note, cancel_reason, summary, created_by, updated_at",
     )
     .eq("id", id)
     .maybeSingle();
@@ -223,6 +226,7 @@ export async function getInspectionDetail(supabase: ServerClient, id: string): P
     typeCode: d.type_code,
     typeLabel: type?.label ?? d.type_code,
     typeColor: type?.color ?? null,
+    objectId: d.object_id,
     objectText: d.object_text,
     objectLabel: tpl.data?.object_label ?? null,
     plannedAt: d.planned_at,
@@ -259,6 +263,8 @@ export type TemplateRow = {
   typeLabel: string;
   typeColor: string | null;
   objectLabel: string | null;
+  objectKinds: string[];
+  objectKindLabels: string[];
   findingCategory: string;
   isActive: boolean;
   itemCount: number;
@@ -267,7 +273,7 @@ export type TemplateRow = {
 export async function listTemplates(supabase: ServerClient): Promise<TemplateRow[]> {
   const masters = await getK3Masters(supabase);
   const [{ data: t, error }, { data: items }] = await Promise.all([
-    supabase.from("inspection_templates").select("id, name, type_code, object_label, finding_category, is_active").order("name"),
+    supabase.from("inspection_templates").select("id, name, type_code, object_label, object_kinds, finding_category, is_active").order("name"),
     supabase.from("inspection_template_items").select("template_id"),
   ]);
   if (error) throw error;
@@ -282,6 +288,8 @@ export async function listTemplates(supabase: ServerClient): Promise<TemplateRow
       typeLabel: type?.label ?? r.type_code,
       typeColor: type?.color ?? null,
       objectLabel: r.object_label,
+      objectKinds: r.object_kinds,
+      objectKindLabels: r.object_kinds.map((k) => masters.objectKinds.find((x) => x.value === k)?.label ?? k),
       findingCategory: r.finding_category,
       isActive: r.is_active,
       itemCount: count.get(r.id) ?? 0,
@@ -291,7 +299,7 @@ export async function listTemplates(supabase: ServerClient): Promise<TemplateRow
 
 export async function getTemplate(supabase: ServerClient, id: string) {
   const [{ data: t }, { data: items }] = await Promise.all([
-    supabase.from("inspection_templates").select("id, name, type_code, object_label, finding_category, is_active").eq("id", id).maybeSingle(),
+    supabase.from("inspection_templates").select("id, name, type_code, object_label, object_kinds, finding_category, is_active").eq("id", id).maybeSingle(),
     supabase.from("inspection_template_items").select("text").eq("template_id", id).order("line_no"),
   ]);
   if (!t) return null;
@@ -300,16 +308,114 @@ export async function getTemplate(supabase: ServerClient, id: string) {
     name: t.name,
     typeCode: t.type_code,
     objectLabel: t.object_label ?? "",
+    objectKinds: t.object_kinds,
     findingCategory: t.finding_category,
     isActive: t.is_active,
     items: (items ?? []).map((i) => i.text),
   };
 }
 
-/** Template aktif untuk pilihan jadwal. */
+/** Template aktif untuk pilihan jadwal. `objectKinds` terisi = jadwal memilih unit dari daftar objek. */
 export async function getActiveTemplates(supabase: ServerClient) {
-  const { data } = await supabase.from("inspection_templates").select("id, name, type_code, object_label").eq("is_active", true).order("name");
-  return (data ?? []).map((t) => ({ id: t.id, name: t.name, typeCode: t.type_code, objectLabel: t.object_label }));
+  const { data } = await supabase.from("inspection_templates").select("id, name, type_code, object_label, object_kinds").eq("is_active", true).order("name");
+  return (data ?? []).map((t) => ({ id: t.id, name: t.name, typeCode: t.type_code, objectLabel: t.object_label, objectKinds: t.object_kinds }));
+}
+
+// ---------------------------------------------------------------- objek inspeksi (unit)
+export type ScheduleObject = { id: string; code: string; kindCode: string; companyCode: string; areaId: string; name: string; expired: boolean };
+
+/** Unit aktif satu site untuk pemilih unit di jadwal (disaring jenis template & perusahaan di client). */
+export async function getScheduleObjects(supabase: ServerClient, siteId: string): Promise<ScheduleObject[]> {
+  const { data, error } = await supabase
+    .from("inspection_objects")
+    .select("id, code, kind_code, company_code, area_id, name, expires_on")
+    .eq("location_id", siteId)
+    .eq("is_active", true)
+    .order("kind_code")
+    .order("code")
+    .limit(2000);
+  if (error) throw error;
+  const today = todayWibIso();
+  return (data ?? []).map((o) => ({
+    id: o.id,
+    code: o.code,
+    kindCode: o.kind_code,
+    companyCode: o.company_code,
+    areaId: o.area_id,
+    name: o.name,
+    expired: !!o.expires_on && o.expires_on < today,
+  }));
+}
+
+export type InspectionObjectDetail = {
+  id: string;
+  code: string;
+  kindLabel: string;
+  companyCode: string;
+  siteName: string;
+  areaName: string;
+  name: string;
+  spec: string | null;
+  expiry: Expiry;
+  legacyLabel: string | null;
+  isActive: boolean;
+  createdAt: string;
+  inspections: {
+    id: string;
+    code: string;
+    title: string;
+    plannedAt: string;
+    displayStatus: string;
+    inspector: Person | null;
+    summary: { compliant?: number; noncompliant?: number; na?: number; findings?: number } | null;
+  }[];
+};
+
+/** Halaman unit (/inspeksi/objek/[id], calon tujuan QR): data unit + riwayat inspeksinya (RLS). */
+export async function getInspectionObject(supabase: ServerClient, id: string): Promise<InspectionObjectDetail | null> {
+  const { data: o } = await supabase
+    .from("inspection_objects")
+    .select("id, code, kind_code, company_code, location_id, area_id, name, spec, expires_on, legacy_label, is_active, created_at")
+    .eq("id", id)
+    .maybeSingle();
+  if (!o) return null;
+  const [masters, site, area, ins] = await Promise.all([
+    getK3Masters(supabase),
+    supabase.schema("public").from("locations").select("name").eq("id", o.location_id).maybeSingle(),
+    supabase.from("areas").select("name").eq("id", o.area_id).maybeSingle(),
+    supabase
+      .from("inspections")
+      .select("id, code, title, planned_at, status, inspector_id, summary")
+      .eq("object_id", id)
+      .order("planned_at", { ascending: false })
+      .limit(100),
+  ]);
+  const rows = ins.data ?? [];
+  const people = await getPeople(supabase, rows.map((r) => r.inspector_id));
+  const today = todayWibIso();
+  return {
+    id: o.id,
+    code: o.code,
+    kindLabel: masters.objectKinds.find((k) => k.value === o.kind_code)?.label ?? o.kind_code,
+    companyCode: o.company_code,
+    siteName: site.data?.name ?? "-",
+    areaName: area.data?.name ?? "-",
+    name: o.name,
+    spec: o.spec,
+    expiry: expiryOf(o.expires_on, today),
+    legacyLabel: o.legacy_label,
+    isActive: o.is_active,
+    createdAt: o.created_at,
+    inspections: rows.map((r) => ({
+      id: r.id,
+      code: r.code,
+      title: r.title,
+      plannedAt: r.planned_at,
+      displayStatus: inspectionDisplayStatus(r.status, wibParts(r.planned_at).date, today),
+      inspector: people.get(r.inspector_id) ?? null,
+      summary: (r.summary as InspectionObjectDetail["inspections"][number]["summary"]) ?? null,
+    })),
+  };
 }
 
 // ---------------------------------------------------------------- observasi

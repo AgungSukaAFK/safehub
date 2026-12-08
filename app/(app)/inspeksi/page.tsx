@@ -6,7 +6,7 @@ import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
 import { hasAnyFunction } from "@/lib/functions";
 import { getInspeksiPeopleForPage } from "./data";
-import { getActiveTemplates, getPlanActual, listInspectionsMonth, parseInspeksiParams } from "@/lib/inspeksi";
+import { getActiveTemplates, getPlanActual, getScheduleObjects, listInspectionsMonth, parseInspeksiParams } from "@/lib/inspeksi";
 import { monthLabel, shiftMonthKey } from "@/lib/inspeksi-rules";
 import { getAreas, getK3Masters, getWritableCompanies, todayWibIso } from "@/lib/k3";
 import { hrefWith } from "@/lib/search-params";
@@ -34,13 +34,17 @@ export default async function InspeksiPage({ searchParams }: PageProps<"/inspeks
     getInspeksiPeopleForPage(supabase),
     getWritableCompanies(access),
   ]);
-  const [rows, plan] = await Promise.all([listInspectionsMonth(supabase, p, areas), getPlanActual(supabase, p.bulan, siteId, masters.inspectionTypes)]);
-
-  const today = todayWibIso();
   const canSchedule = !access.functions.includes("auditor") && hasAnyFunction(access, ["hse", "pengawas", "pjo"]);
   const canTemplates = access.role === "admin" || access.platformAdmin || access.functions.includes("hse");
   // dialog jadwal butuh satu site: "Semua site" → site profil, selain itu site pertama
   const scheduleSite = siteId ?? (access.profile.locationId && sites.some((s) => s.id === access.profile.locationId) ? access.profile.locationId : sites[0]?.id);
+  const [rows, plan, objects] = await Promise.all([
+    listInspectionsMonth(supabase, p, areas),
+    getPlanActual(supabase, p.bulan, siteId, masters.inspectionTypes),
+    canSchedule && scheduleSite ? getScheduleObjects(supabase, scheduleSite) : Promise.resolve([]),
+  ]);
+
+  const today = todayWibIso();
   const nowKey = today.slice(0, 7);
   const href = (changes: Record<string, string | null>) => hrefWith("/inspeksi", sp, changes);
   const defaultDate = p.bulan === nowKey ? today : `${p.bulan}-01`;
@@ -66,6 +70,8 @@ export default async function InspeksiPage({ searchParams }: PageProps<"/inspeks
                 siteName={sites.find((s) => s.id === scheduleSite)?.name ?? "Site"}
                 templates={templates}
                 areas={areas.filter((a) => a.siteId === scheduleSite && a.isActive).map((a) => ({ value: a.value, label: a.label }))}
+                objects={objects}
+                objectKinds={masters.objectKinds.map((k) => ({ value: k.value, label: k.label }))}
                 people={people}
                 companies={companies}
                 defaultCompany={companies.length === 1 ? companies[0].value : (access.profile.company ?? null)}

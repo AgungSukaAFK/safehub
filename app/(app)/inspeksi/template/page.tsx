@@ -40,6 +40,7 @@ export default async function TemplateListPage() {
                 <Link href={`/inspeksi/template/${t.id}`} className="flex flex-wrap items-center gap-3 px-4 py-3 transition-colors hover:bg-accent/50">
                   <span className={cn("rounded-md border px-2 py-0.5 text-xs font-medium", typeChipClass(t.typeColor))}>{t.typeLabel}</span>
                   <span className="min-w-0 flex-1 font-medium">{t.name}</span>
+                  {t.objectKindLabels.length > 0 && <span className="text-xs text-muted-foreground">Objek: {t.objectKindLabels.join(", ")}</span>}
                   <span className="text-xs text-muted-foreground">{t.itemCount} butir</span>
                   {!t.isActive && <span className="rounded-md border px-2 py-0.5 text-xs text-muted-foreground">Nonaktif</span>}
                 </Link>

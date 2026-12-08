@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { StatusColor } from "@/lib/status";
 
-export const MASTER_KINDS = ["area", "kategori-kejadian", "kategori-temuan", "jenis-inspeksi", "tingkat-risiko", "mitra", "gudang-apd", "site", "jabatan"] as const;
+export const MASTER_KINDS = ["area", "kategori-kejadian", "kategori-temuan", "jenis-inspeksi", "jenis-objek", "objek-inspeksi", "tingkat-risiko", "mitra", "gudang-apd", "site", "jabatan"] as const;
 export type MasterKind = (typeof MASTER_KINDS)[number];
 export type EditableKind = Exclude<MasterKind, "site" | "jabatan">;
 
@@ -15,7 +15,9 @@ export function isEditableKind(v: unknown): v is EditableKind {
   return isMasterKind(v) && v !== "site" && v !== "jabatan";
 }
 
-export type MasterFieldType = "text" | "textarea" | "number" | "select" | "code";
+export type MasterFieldType = "text" | "textarea" | "number" | "select" | "code" | "date";
+/** Sumber opsi dinamis yang disusun server (lib/master.ts getMasterOptions). */
+export type MasterOptionSource = "sites" | "companies" | "areas" | "objectKinds";
 export type MasterField = {
   name: string;
   label: string;
@@ -24,10 +26,12 @@ export type MasterField = {
   hint?: string;
   /** opsi statis; opsi dinamis (site, perusahaan) dikirim server lewat `optionsFrom` */
   options?: { value: string; label: string }[];
-  optionsFrom?: "sites" | "companies";
+  optionsFrom?: MasterOptionSource;
   /** hanya bisa diisi saat membuat (kode dipakai logika, rancangan §2.8) */
   createOnly?: boolean;
   maxLength?: number;
+  /** kode tanpa garis bawah (dipakai sebagai awalan ID, mis. jenis objek) */
+  codeNoUnderscore?: boolean;
 };
 
 export type MasterKindConfig = {
@@ -36,8 +40,10 @@ export type MasterKindConfig = {
   editable: boolean;
   /** catatan sumber untuk master read-only */
   sourceNote?: string;
-  /** label kolom tampilan (selain Nama & Status) */
-  columns: { key: string; label: string; optionsFrom?: "sites" | "companies"; options?: { value: string; label: string }[] }[];
+  /** label kolom tampilan (selain Nama & Status); `linkBase` = sel jadi tautan `${linkBase}/${id}` */
+  columns: { key: string; label: string; optionsFrom?: MasterOptionSource; options?: { value: string; label: string }[]; linkBase?: string }[];
+  /** judul kolom pertama (bawaan "Nama") */
+  nameLabel?: string;
   fields: MasterField[];
 };
 
@@ -139,6 +145,52 @@ export const MASTER_CONFIG: Record<MasterKind, MasterKindConfig> = {
       SORT_FIELD,
     ],
   },
+  "jenis-objek": {
+    label: "Jenis Objek",
+    description: "Jenis unit yang diinspeksi (APAR, Kotak P3K, Hydrant, ...). Kode jenis menjadi awalan ID unit, mis. apar → APAR-0001. Template inspeksi memilih jenis objek yang diperiksanya.",
+    editable: true,
+    columns: [
+      { key: "code", label: "Kode" },
+      { key: "sort_order", label: "Urutan" },
+    ],
+    fields: [
+      {
+        name: "code",
+        label: "Kode (awalan ID)",
+        type: "code",
+        required: true,
+        createOnly: true,
+        maxLength: 12,
+        codeNoUnderscore: true,
+        hint: "Huruf kecil dan angka, maks. 12, tanpa spasi/garis bawah. Menjadi awalan ID unit (apar → APAR-0001). Tidak bisa diubah.",
+      },
+      { name: "name", label: "Nama", type: "text", required: true, maxLength: 100 },
+      { name: "description", label: "Keterangan", type: "textarea", maxLength: 500 },
+      SORT_FIELD,
+    ],
+  },
+  "objek-inspeksi": {
+    label: "Objek Inspeksi",
+    nameLabel: "Lokasi detail",
+    description: "Unit fisik yang diinspeksi, masing-masing dengan ID unik otomatis (calon isi QR code). Dipilih dari daftar saat menjadwalkan inspeksi. Unit dipindah = ganti area; unit tidak dipakai lagi = nonaktifkan.",
+    editable: true,
+    columns: [
+      { key: "code", label: "ID", linkBase: "/inspeksi/objek" },
+      { key: "kind_code", label: "Jenis", optionsFrom: "objectKinds" },
+      { key: "area_id", label: "Site · Area", optionsFrom: "areas" },
+      { key: "spec", label: "Merek / tipe" },
+      { key: "expires_on", label: "Kedaluwarsa" },
+    ],
+    fields: [
+      { name: "kind_code", label: "Jenis objek", type: "select", required: true, optionsFrom: "objectKinds", createOnly: true, hint: "ID dibuat otomatis dari jenis ini dan tidak bisa diubah." },
+      { name: "company_code", label: "Perusahaan", type: "select", required: true, optionsFrom: "companies", createOnly: true },
+      { name: "area_id", label: "Site · Area", type: "select", required: true, optionsFrom: "areas" },
+      { name: "name", label: "Lokasi detail", type: "text", required: true, maxLength: 200, hint: "Mis. Dinding timur workshop, dekat panel listrik." },
+      { name: "spec", label: "Merek / tipe / kapasitas", type: "text", maxLength: 200, hint: "Mis. Powder 6 kg. Opsional." },
+      { name: "expires_on", label: "Tanggal kedaluwarsa", type: "date", hint: "Isi ulang APAR, kedaluwarsa isi P3K, dll. Opsional." },
+      { name: "legacy_label", label: "Nomor label fisik lama", type: "text", maxLength: 60, hint: "Nomor yang sudah tertempel di unit sebelum ada ID sistem. Opsional." },
+    ],
+  },
   "tingkat-risiko": {
     label: "Tingkat Risiko",
     description: "Tingkat risiko temuan dan kejadian, dengan warna badge.",
@@ -221,6 +273,14 @@ const code = z
   .trim()
   .regex(/^[a-z][a-z0-9_]{1,40}$/, "Huruf kecil/angka/garis bawah, diawali huruf, 2-41 karakter");
 const isActive = z.boolean().default(true);
+const optional = (max: number) =>
+  z
+    .string()
+    .trim()
+    .max(max, `Maksimal ${max} karakter`)
+    .optional()
+    .nullable()
+    .transform((v) => v || null);
 
 export const MASTER_SCHEMAS = {
   area: z.object({ location_id: z.string().uuid("Pilih site"), name: name(100), sort_order: sortOrder, is_active: isActive }),
@@ -232,6 +292,29 @@ export const MASTER_SCHEMAS = {
     color: z.enum(["blue", "sky", "amber", "violet", "green", "orange", "red", "gray"], { errorMap: () => ({ message: "Pilih warna" }) }),
     description,
     sort_order: sortOrder,
+    is_active: isActive,
+  }),
+  "jenis-objek": z.object({
+    code: z.string().trim().regex(/^[a-z][a-z0-9]{1,11}$/, "Huruf kecil/angka, diawali huruf, 2-12 karakter"),
+    name: z.string().trim().min(1, "Wajib diisi").max(100),
+    description,
+    sort_order: sortOrder,
+    is_active: isActive,
+  }),
+  "objek-inspeksi": z.object({
+    kind_code: z.string().min(1, "Pilih jenis objek"),
+    company_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,15}$/, "Pilih perusahaan"),
+    area_id: z.string().uuid("Pilih area"),
+    name: name(200),
+    spec: optional(200),
+    expires_on: z
+      .string()
+      .regex(/^\d{4}-\d{2}-\d{2}$/, "Tanggal tidak valid")
+      .or(z.literal(""))
+      .nullable()
+      .optional()
+      .transform((v) => v || null),
+    legacy_label: optional(60),
     is_active: isActive,
   }),
   "tingkat-risiko": z.object({
@@ -259,11 +342,19 @@ export const MASTER_SCHEMAS = {
 } satisfies Record<EditableKind, z.ZodTypeAny>;
 
 /** Tabel + nilai kind master_items per jenis. */
-export const MASTER_TABLES: Record<EditableKind, { table: "areas" | "master_items" | "contractors" | "apd_warehouses"; itemKind?: "incident_category" | "finding_category" | "risk_level" | "inspection_type" }> = {
+export const MASTER_TABLES: Record<
+  EditableKind,
+  {
+    table: "areas" | "master_items" | "contractors" | "apd_warehouses" | "inspection_objects";
+    itemKind?: "incident_category" | "finding_category" | "risk_level" | "inspection_type" | "inspection_object_kind";
+  }
+> = {
   area: { table: "areas" },
   "kategori-kejadian": { table: "master_items", itemKind: "incident_category" },
   "kategori-temuan": { table: "master_items", itemKind: "finding_category" },
   "jenis-inspeksi": { table: "master_items", itemKind: "inspection_type" },
+  "jenis-objek": { table: "master_items", itemKind: "inspection_object_kind" },
+  "objek-inspeksi": { table: "inspection_objects" },
   "tingkat-risiko": { table: "master_items", itemKind: "risk_level" },
   mitra: { table: "contractors" },
   "gudang-apd": { table: "apd_warehouses" },
@@ -280,4 +371,9 @@ export const MASTER_FIELD_LABELS = {
   location_id: { label: "Site" },
   company_code: { label: "Perusahaan" },
   kind: { label: "Jenis" },
+  kind_code: { label: "Jenis objek" },
+  area_id: { label: "Area" },
+  spec: { label: "Merek / tipe" },
+  expires_on: { label: "Kedaluwarsa", format: "date" },
+  legacy_label: { label: "Label lama" },
 } as const;

@@ -1188,3 +1188,27 @@ begin
            (v_tpl, 3, 'menyetujui', 'user', (select id from public.profiles where email = 'hse.senior@demo.lourdes.test'), 48);
   end if;
 end $$;
+
+-- ---------- data DEMO objek inspeksi (35): unit APAR & kotak P3K di Site MIFA; template APAR/P3K memakai kedua jenis ----------
+do $$
+declare
+  v_site uuid := (select id from public.locations where name = 'Site MIFA');
+begin
+  if v_site is null or exists (select 1 from __APP__.inspection_objects) then
+    return;
+  end if;
+  update __APP__.inspection_templates set object_kinds = '{apar,p3k}' where type_code = 'first_aid_fire' and object_kinds = '{}';
+  insert into __APP__.inspection_objects (company_code, kind_code, area_id, name, spec, expires_on, legacy_label, created_by)
+  select 'GMI', x.kind, a.id, x.name, x.spec, current_date + x.days, x.legacy, (select id from public.profiles where email = 'admin@demo.lourdes.test')
+    from (values
+      ('apar', 'Workshop Service', 'Dinding timur workshop, dekat panel listrik', 'Powder 6 kg', 210, 'APAR #01'),
+      ('apar', 'Workshop Service', 'Pintu masuk workshop', 'Powder 6 kg', 20, 'APAR #02'),
+      ('apar', 'Workshop Service', 'Area welding', 'CO2 5 kg', -12, 'APAR #07'),
+      ('apar', 'Bay 3', 'Tiang tengah Bay 3', 'Powder 9 kg', 300, null),
+      ('apar', 'Pit Area', 'Pos pengawas pit', 'Powder 6 kg', 150, null),
+      ('p3k', 'Workshop Service', 'Ruang istirahat workshop', 'Kotak tipe B', 90, null),
+      ('p3k', 'Pit Area', 'Pos pengawas pit', 'Kotak tipe A', 25, null)
+    ) as x(kind, area, name, spec, days, legacy)
+    join __APP__.areas a on a.location_id = v_site and a.name = x.area
+   order by x.kind, x.area, x.name;
+end $$;

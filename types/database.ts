@@ -1358,6 +1358,40 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"inspection_objects": {
+                  Row: {
+                    "area_id": string,"code": string,"company_code": string,"created_at": string,"created_by": string | null,"expires_on": string | null,"id": string,"is_active": boolean,"kind_code": string,"legacy_label": string | null,"location_id": string,"name": string,"spec": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "area_id": string,"code"?: string,"company_code": string,"created_at"?: string,"created_by"?: string | null,"expires_on"?: string | null,"id"?: string,"is_active"?: boolean,"kind_code": string,"legacy_label"?: string | null,"location_id"?: string,"name": string,"spec"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "area_id"?: string,"code"?: string,"company_code"?: string,"created_at"?: string,"created_by"?: string | null,"expires_on"?: string | null,"id"?: string,"is_active"?: boolean,"kind_code"?: string,"legacy_label"?: string | null,"location_id"?: string,"name"?: string,"spec"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inspection_objects_area_id_fkey"
+      columns: ["area_id"]
+isOneToOne: false
+      referencedRelation: "areas"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"inspection_objects_logs": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"at": string,"changes": Json | null,"id": number,"note": string | null,"record_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"at"?: string,"changes"?: Json | null,"id"?: never,"note"?: string | null,"record_id": string
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"at"?: string,"changes"?: Json | null,"id"?: never,"note"?: string | null,"record_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"inspection_template_items": {
                   Row: {
                     "id": string,"line_no": number,"template_id": string,"text": string
@@ -1380,14 +1414,14 @@ isOneToOne: false
                   ]
                 },"inspection_templates": {
                   Row: {
-                    "created_at": string,"created_by": string | null,"finding_category": string,"id": string,"is_active": boolean,"name": string,"object_label": string | null,"type_code": string,"updated_at": string
+                    "created_at": string,"created_by": string | null,"finding_category": string,"id": string,"is_active": boolean,"name": string,"object_kinds": string[],"object_label": string | null,"type_code": string,"updated_at": string
                   }
                   ComputedFields: never
                   Insert: {
-                    "created_at"?: string,"created_by"?: string | null,"finding_category"?: string,"id"?: string,"is_active"?: boolean,"name": string,"object_label"?: string | null,"type_code": string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"finding_category"?: string,"id"?: string,"is_active"?: boolean,"name": string,"object_kinds"?: string[],"object_label"?: string | null,"type_code": string,"updated_at"?: string
                   }
                   Update: {
-                    "created_at"?: string,"created_by"?: string | null,"finding_category"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"object_label"?: string | null,"type_code"?: string,"updated_at"?: string
+                    "created_at"?: string,"created_by"?: string | null,"finding_category"?: string,"id"?: string,"is_active"?: boolean,"name"?: string,"object_kinds"?: string[],"object_label"?: string | null,"type_code"?: string,"updated_at"?: string
                   }
                   Relationships: [
                     
@@ -1408,14 +1442,14 @@ isOneToOne: false
                   ]
                 },"inspections": {
                   Row: {
-                    "area_id": string,"cancel_reason": string | null,"code": string,"company_code": string,"created_at": string,"created_by": string | null,"id": string,"inspector_id": string,"location_id": string,"object_text": string | null,"planned_at": string,"search_text": string | null,"started_at": string | null,"status": string,"submitted_at": string | null,"summary": Json | null,"template_id": string | null,"title": string,"type_code": string,"updated_at": string,"verified_at": string | null,"verified_by": string | null,"verify_note": string | null
+                    "area_id": string,"cancel_reason": string | null,"code": string,"company_code": string,"created_at": string,"created_by": string | null,"id": string,"inspector_id": string,"location_id": string,"object_id": string | null,"object_text": string | null,"planned_at": string,"search_text": string | null,"started_at": string | null,"status": string,"submitted_at": string | null,"summary": Json | null,"template_id": string | null,"title": string,"type_code": string,"updated_at": string,"verified_at": string | null,"verified_by": string | null,"verify_note": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "area_id": string,"cancel_reason"?: string | null,"code": string,"company_code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"inspector_id": string,"location_id": string,"object_text"?: string | null,"planned_at": string,"search_text"?: string | null,"started_at"?: string | null,"status"?: string,"submitted_at"?: string | null,"summary"?: Json | null,"template_id"?: string | null,"title": string,"type_code": string,"updated_at"?: string,"verified_at"?: string | null,"verified_by"?: string | null,"verify_note"?: string | null
+                    "area_id": string,"cancel_reason"?: string | null,"code": string,"company_code": string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"inspector_id": string,"location_id": string,"object_id"?: string | null,"object_text"?: string | null,"planned_at": string,"search_text"?: string | null,"started_at"?: string | null,"status"?: string,"submitted_at"?: string | null,"summary"?: Json | null,"template_id"?: string | null,"title": string,"type_code": string,"updated_at"?: string,"verified_at"?: string | null,"verified_by"?: string | null,"verify_note"?: string | null
                   }
                   Update: {
-                    "area_id"?: string,"cancel_reason"?: string | null,"code"?: string,"company_code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"inspector_id"?: string,"location_id"?: string,"object_text"?: string | null,"planned_at"?: string,"search_text"?: string | null,"started_at"?: string | null,"status"?: string,"submitted_at"?: string | null,"summary"?: Json | null,"template_id"?: string | null,"title"?: string,"type_code"?: string,"updated_at"?: string,"verified_at"?: string | null,"verified_by"?: string | null,"verify_note"?: string | null
+                    "area_id"?: string,"cancel_reason"?: string | null,"code"?: string,"company_code"?: string,"created_at"?: string,"created_by"?: string | null,"id"?: string,"inspector_id"?: string,"location_id"?: string,"object_id"?: string | null,"object_text"?: string | null,"planned_at"?: string,"search_text"?: string | null,"started_at"?: string | null,"status"?: string,"submitted_at"?: string | null,"summary"?: Json | null,"template_id"?: string | null,"title"?: string,"type_code"?: string,"updated_at"?: string,"verified_at"?: string | null,"verified_by"?: string | null,"verify_note"?: string | null
                   }
                   Relationships: [
                     {
@@ -1423,6 +1457,12 @@ isOneToOne: false
       columns: ["area_id"]
 isOneToOne: false
       referencedRelation: "areas"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "inspections_object_id_fkey"
+      columns: ["object_id"]
+isOneToOne: false
+      referencedRelation: "inspection_objects"
       referencedColumns: ["id"]
     },{
       foreignKeyName: "inspections_template_id_fkey"

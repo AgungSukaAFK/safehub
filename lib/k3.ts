@@ -15,6 +15,8 @@ export type K3Masters = {
   findingCategories: MasterOption[];
   riskLevels: MasterOption[];
   inspectionTypes: MasterOption[];
+  /** jenis objek inspeksi (APAR, P3K, ...) */
+  objectKinds: MasterOption[];
 };
 
 /** Master berkode (termasuk yang nonaktif, untuk label data lama; form memfilter isActive). */
@@ -22,13 +24,19 @@ export const getK3Masters = cache(async (supabase: ServerClient): Promise<K3Mast
   const { data, error } = await supabase
     .from("master_items")
     .select("kind, code, name, color, is_active")
-    .in("kind", ["incident_category", "finding_category", "risk_level", "inspection_type"])
+    .in("kind", ["incident_category", "finding_category", "risk_level", "inspection_type", "inspection_object_kind"])
     .order("sort_order")
     .order("name");
   if (error) throw error;
   const by = (k: string) =>
     (data ?? []).filter((r) => r.kind === k).map((r) => ({ value: r.code, label: r.name, color: (r.color as StatusColor | null) ?? null, isActive: r.is_active }));
-  return { incidentCategories: by("incident_category"), findingCategories: by("finding_category"), riskLevels: by("risk_level"), inspectionTypes: by("inspection_type") };
+  return {
+    incidentCategories: by("incident_category"),
+    findingCategories: by("finding_category"),
+    riskLevels: by("risk_level"),
+    inspectionTypes: by("inspection_type"),
+    objectKinds: by("inspection_object_kind"),
+  };
 });
 
 /** Peta status untuk StatusBadge dari master berwarna (tingkat risiko). */

@@ -27,8 +27,11 @@ export async function scheduleInspectionAction(values: unknown): Promise<FormSta
   });
   if (error) return k3DbError(error);
   await sendPushForNotifications(notificationIds(data));
-  const r = data as { id: string; code: string };
+  const r = data as { id: string; code: string; codes?: string[]; count?: number };
   refresh();
+  if (r.count && r.count > 1) {
+    return ok(`${r.count} jadwal disimpan (${r.codes?.[0]} s.d. ${r.codes?.[r.count - 1]}). Pemeriksa sudah diberi tahu.`, { id: r.id, code: r.code });
+  }
   return ok(`Jadwal ${r.code} disimpan. Pemeriksa sudah diberi tahu.`, { id: r.id, code: r.code });
 }
 

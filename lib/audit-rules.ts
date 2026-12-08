@@ -40,6 +40,7 @@ export const AUDIT_ENTITIES: Record<string, { label: string; href?: (id: string)
   areas: { label: "Area", href: () => "/master" },
   master_items: { label: "Master data", href: () => "/master" },
   inspection_objects: { label: "Objek inspeksi", href: (id) => `/inspeksi/objek/${id}` },
+  inspection_object_events: { label: "Riwayat unit", href: () => "/master?jenis=objek-inspeksi" },
   contractors: { label: "Mitra", href: () => "/master" },
   approval_templates: { label: "Template approval", href: () => "/approval/template" },
   department_heads: { label: "Kepala departemen", href: () => "/approval/kepala-departemen" },

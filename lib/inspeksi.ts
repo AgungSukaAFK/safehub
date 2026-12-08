@@ -11,6 +11,8 @@ import {
   type InspectionView,
 } from "@/lib/inspeksi-rules";
 import { expiryOf, type Expiry } from "@/lib/expiry";
+import { getCompanies } from "@/lib/companies";
+import { objectEventFolder, objectPhotoFolder, type StickerData } from "@/lib/objek-rules";
 import { getPeople } from "@/lib/people";
 import type { Person } from "@/lib/person-types";
 import { enumParam, listParam, textParam, type SearchParams } from "@/lib/search-params";
@@ -342,6 +344,19 @@ export async function getScheduleObjects(supabase: ServerClient, siteId: string)
   }));
 }
 
+export type SignedFile = StoredFile & { url: string | null };
+export type ObjectEvent = {
+  id: string;
+  kind: string;
+  doneOn: string;
+  description: string;
+  performer: string | null;
+  newExpiresOn: string | null;
+  creator: PersonBrief | null;
+  createdAt: string;
+  files: SignedFile[];
+};
+
 export type InspectionObjectDetail = {
   id: string;
   code: string;
@@ -351,10 +366,15 @@ export type InspectionObjectDetail = {
   areaName: string;
   name: string;
   spec: string | null;
+  expiresOn: string | null;
   expiry: Expiry;
   legacyLabel: string | null;
   isActive: boolean;
   createdAt: string;
+  /** foto unit (signed URL 1 jam) */
+  photos: SignedFile[];
+  /** Riwayat Unit: perbaikan, maintenance, isi ulang, penggantian, lainnya (terbaru dulu) */
+  events: ObjectEvent[];
   inspections: {
     id: string;
     code: string;
@@ -366,7 +386,22 @@ export type InspectionObjectDetail = {
   }[];
 };
 
-/** Halaman unit (/inspeksi/objek/[id], calon tujuan QR): data unit + riwayat inspeksinya (RLS). */
+const isFile = (f: { name: string; id: string | null }) => !!f.id && f.name !== ".emptyFolderPlaceholder";
+
+/** Daftar file di beberapa folder + signed URL dalam SATU panggilan. */
+async function listFolders(supabase: ServerClient, folders: string[]): Promise<Map<string, SignedFile[]>> {
+  const lists = await Promise.all(
+    folders.map((f) => supabase.storage.from(BUCKET_LAMPIRAN).list(f, { limit: 100, sortBy: { column: "created_at", order: "asc" } })),
+  );
+  const byFolder = new Map<string, { path: string; name: string }[]>();
+  folders.forEach((f, i) => byFolder.set(f, (lists[i].data ?? []).filter(isFile).map((x) => ({ path: `${f}/${x.name}`, name: x.name.replace(/^\d+-/, "") }))));
+  const paths = [...byFolder.values()].flat().map((x) => x.path);
+  const signed = paths.length ? ((await supabase.storage.from(BUCKET_LAMPIRAN).createSignedUrls(paths, 3600)).data ?? []) : [];
+  const url = new Map(signed.map((x) => [x.path, x.signedUrl]));
+  return new Map([...byFolder].map(([f, xs]) => [f, xs.map((x) => ({ ...x, url: url.get(x.path) ?? null }))]));
+}
+
+/** Halaman unit (/inspeksi/objek/[id], tujuan QR): data unit, foto, Riwayat Unit, riwayat inspeksi (RLS). */
 export async function getInspectionObject(supabase: ServerClient, id: string): Promise<InspectionObjectDetail | null> {
   const { data: o } = await supabase
     .from("inspection_objects")
@@ -374,7 +409,7 @@ export async function getInspectionObject(supabase: ServerClient, id: string): P
     .eq("id", id)
     .maybeSingle();
   if (!o) return null;
-  const [masters, site, area, ins] = await Promise.all([
+  const [masters, site, area, ins, ev] = await Promise.all([
     getK3Masters(supabase),
     supabase.schema("public").from("locations").select("name").eq("id", o.location_id).maybeSingle(),
     supabase.from("areas").select("name").eq("id", o.area_id).maybeSingle(),
@@ -384,9 +419,21 @@ export async function getInspectionObject(supabase: ServerClient, id: string): P
       .eq("object_id", id)
       .order("planned_at", { ascending: false })
       .limit(100),
+    supabase
+      .from("inspection_object_events")
+      .select("id, kind, done_on, description, performer, new_expires_on, created_by, created_at")
+      .eq("object_id", id)
+      .order("done_on", { ascending: false })
+      .order("created_at", { ascending: false })
+      .limit(200),
   ]);
   const rows = ins.data ?? [];
-  const people = await getPeople(supabase, rows.map((r) => r.inspector_id));
+  const events = ev.data ?? [];
+  const photoFolder = objectPhotoFolder(id);
+  const [people, files] = await Promise.all([
+    getPeople(supabase, [...rows.map((r) => r.inspector_id), ...events.map((e) => e.created_by)]),
+    listFolders(supabase, [photoFolder, ...events.map((e) => objectEventFolder(id, e.id))]),
+  ]);
   const today = todayWibIso();
   return {
     id: o.id,
@@ -397,10 +444,23 @@ export async function getInspectionObject(supabase: ServerClient, id: string): P
     areaName: area.data?.name ?? "-",
     name: o.name,
     spec: o.spec,
+    expiresOn: o.expires_on,
     expiry: expiryOf(o.expires_on, today),
     legacyLabel: o.legacy_label,
     isActive: o.is_active,
     createdAt: o.created_at,
+    photos: files.get(photoFolder) ?? [],
+    events: events.map((e) => ({
+      id: e.id,
+      kind: e.kind,
+      doneOn: e.done_on,
+      description: e.description,
+      performer: e.performer,
+      newExpiresOn: e.new_expires_on,
+      creator: brief(e.created_by ? people.get(e.created_by) : undefined),
+      createdAt: e.created_at,
+      files: files.get(objectEventFolder(id, e.id)) ?? [],
+    })),
     inspections: rows.map((r) => ({
       id: r.id,
       code: r.code,
@@ -411,6 +471,59 @@ export async function getInspectionObject(supabase: ServerClient, id: string): P
       summary: (r.summary as InspectionObjectDetail["inspections"][number]["summary"]) ?? null,
     })),
   };
+}
+
+// ---------------------------------------------------------------- stiker QR
+/** Logo perusahaan untuk canvas: path same-origin apa adanya; URL luar diambil server → data URL (hindari CORS). */
+async function logoForCanvas(url: string): Promise<string | null> {
+  if (url.startsWith("/")) return url;
+  try {
+    const res = await fetch(url, { next: { revalidate: 86_400 } });
+    const type = res.headers.get("content-type") ?? "";
+    if (!res.ok || !type.startsWith("image/")) return null;
+    const buf = Buffer.from(await res.arrayBuffer());
+    if (buf.byteLength > 1_000_000) return null;
+    return `data:${type};base64,${buf.toString("base64")}`;
+  } catch {
+    return null;
+  }
+}
+
+/** Data stiker untuk unit tertentu (ids) atau semua unit yang terlihat (RLS), urut ID. Maks. 1000. */
+export async function getStickerData(supabase: ServerClient, ids?: string[]): Promise<StickerData[]> {
+  let q = supabase
+    .from("inspection_objects")
+    .select("id, code, kind_code, company_code, location_id, area_id, name, spec, expires_on, is_active")
+    .order("code")
+    .limit(1000);
+  if (ids) q = q.in("id", ids);
+  const [{ data }, masters, areas, companies, sites] = await Promise.all([
+    q,
+    getK3Masters(supabase),
+    getAreas(supabase),
+    getCompanies(),
+    supabase.schema("public").from("locations").select("id, name"),
+  ]);
+  const rows = data ?? [];
+  const usedCompanies = companies.filter((c) => rows.some((r) => r.company_code === c.code));
+  const logos = new Map(await Promise.all(usedCompanies.map(async (c) => [c.code, await logoForCanvas(c.logoLandscapeUrl)] as const)));
+  const siteName = new Map((sites.data ?? []).map((s) => [s.id, s.name]));
+  return rows.map((r) => {
+    const company = companies.find((c) => c.code === r.company_code);
+    return {
+      id: r.id,
+      code: r.code,
+      kindLabel: masters.objectKinds.find((k) => k.value === r.kind_code)?.label ?? r.kind_code,
+      name: r.name,
+      siteName: siteName.get(r.location_id) ?? "-",
+      areaName: areas.find((a) => a.value === r.area_id)?.label ?? "-",
+      spec: r.spec,
+      expiresOn: r.expires_on,
+      companyName: company?.name ?? r.company_code,
+      companyLogo: logos.get(r.company_code) ?? null,
+      isActive: r.is_active,
+    };
+  });
 }
 
 // ---------------------------------------------------------------- observasi

@@ -271,6 +271,16 @@ Spesifikasi & keputusan sendiri T1-T9: [docs/spec/fase-2-inspeksi-dashboard.md](
   Produksi: serah-terima `db/out/supabase/inspeksi-objek-20261208/`, terpasang di lourdes-db `6ec7486` (2026-12-08). 36 = serah-terima
   `db/out/supabase/inspeksi-objek-wajib-20261208/`, terpasang di lourdes-db `45f0927` (2026-12-08). Saat itu produksi punya 1 template aktif
   TANPA `object_kinds` (tidak bisa dijadwalkan sampai diisi admin/HSE) dan 2 unit objek. `types/database.ts` untuk 35 diedit manual: jalankan ulang `npm run db:types` di Supabase lokal.
+- **Foto, Riwayat Unit, stiker QR objek** (`db/app/37_objek_riwayat.sql`, uji `db/tests/25_objek_riwayat.sql`, keputusan user 2026-12-08): foto unit
+  beberapa (maks. 10) di Storage `objek/<id>/foto/` tanpa tabel (`ObjectPhotos`, dikompres WebP). **Riwayat Unit** (istilah umum, JANGAN "servis") =
+  `inspection_object_events` (Perbaikan/Maintenance/Isi ulang/Penggantian/Lainnya, tanggal ≤ hari ini, keterangan, pelaksana, kedaluwarsa baru opsional,
+  tanpa biaya; foto bukti `objek/<id>/riwayat/<catatan>/`), tulis HANYA lewat RPC `inspection_object_event_save/delete` (hapus beralasan). Kedaluwarsa unit =
+  `new_expires_on` catatan TERBARU (`inspection_object_sync_expiry`, tercatat di log unit). Pengelola foto & riwayat = `object_manager()` (admin + HSE/HSE
+  Senior non-auditor); data unit tetap admin di Master Data. Policy lampiran read/insert disalin dari 24 + folder `objek`; delete (07) + pengelola objek.
+  **Stiker QR** = PNG 1200×760 digambar di browser (`lib/sticker-draw.ts`, lib `qrcode` + `jszip`): QR = `objectUnitUrl` (APP_URL produksi + `/inspeksi/objek/<id>`),
+  logo perusahaan (URL luar → data URL di server, `getStickerData`), Safe Hub, kode, jenis, lokasi detail, site·area, spesifikasi, kedaluwarsa. Per unit:
+  `StickerButton` (pratinjau) di halaman unit; banyak: `StickerBulkButton` (ZIP) di Master Data → Objek Inspeksi.
+  Produksi: serah-terima `db/out/supabase/objek-riwayat-20261208/`, terpasang di lourdes-db `e751996` (2026-12-08, sudah di origin).
 - **Pintasan Master Data** (admin saja): `MasterShortcut kinds={[...]}` (`components/master-shortcut.tsx`) di PageHeader halaman yang isiannya dari
   Master Data (Inspeksi, Template, Kejadian, Temuan, Observasi, APD); `MasterInlineLink` di dalam form/kosong-state. Tautan membawa `dari=<path>` →
   `/master` menampilkan "Kembali (ke <menu>)" dan mempertahankan `dari` di tab jenis. Halaman baru yang memakai master: tambahkan pintasannya.

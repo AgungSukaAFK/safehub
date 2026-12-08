@@ -191,9 +191,13 @@ try {
     await visit(page, "/master?jenis=objek-inspeksi", 2000);
     const ot = await page.text();
     check("master: objek inspeksi ber-ID otomatis + chip kedaluwarsa", ot.includes("APAR-0001") && ot.includes("P3K-0001") && ot.includes("Kedaluwarsa"), ot.slice(0, 160));
+    check("master: objek inspeksi punya tombol Unduh Stiker QR", ot.includes("Unduh Stiker QR"));
     await page.eval(`document.querySelector('a[href^="/inspeksi/objek/"]')?.click()`);
     await new Promise((r) => setTimeout(r, 2500));
-    check("objek inspeksi: halaman unit (tujuan QR) memuat data + riwayat", (await page.text()).includes("Riwayat Inspeksi") && (await page.eval("location.pathname")).startsWith("/inspeksi/objek/"), await page.eval("location.href"));
+    const ut = await page.text();
+    check("objek inspeksi: halaman unit (tujuan QR) memuat data, foto, Riwayat Unit, riwayat inspeksi, tombol stiker",
+      ut.includes("Riwayat Inspeksi") && ut.includes("Riwayat Unit") && ut.includes("Foto Unit") && ut.includes("Stiker QR") && (await page.eval("location.pathname")).startsWith("/inspeksi/objek/"),
+      await page.eval("location.href"));
     await visit(page, "/inspeksi", 2000);
     check("pintasan master: admin melihat tombol Master Data di Inspeksi", await page.eval(`[...document.querySelectorAll('button')].some((b) => b.innerText.includes('Master Data'))`));
     await visit(page, "/master?jenis=objek-inspeksi&dari=%2Finspeksi", 1500);

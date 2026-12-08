@@ -1358,6 +1358,40 @@ isOneToOne: false
       referencedColumns: ["id"]
     }
                   ]
+                },"inspection_object_events": {
+                  Row: {
+                    "created_at": string,"created_by": string | null,"description": string,"done_on": string,"id": string,"kind": string,"new_expires_on": string | null,"object_id": string,"performer": string | null,"updated_at": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "created_at"?: string,"created_by"?: string | null,"description": string,"done_on": string,"id"?: string,"kind": string,"new_expires_on"?: string | null,"object_id": string,"performer"?: string | null,"updated_at"?: string
+                  }
+                  Update: {
+                    "created_at"?: string,"created_by"?: string | null,"description"?: string,"done_on"?: string,"id"?: string,"kind"?: string,"new_expires_on"?: string | null,"object_id"?: string,"performer"?: string | null,"updated_at"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "inspection_object_events_object_id_fkey"
+      columns: ["object_id"]
+isOneToOne: false
+      referencedRelation: "inspection_objects"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"inspection_object_events_logs": {
+                  Row: {
+                    "action": string,"actor_id": string | null,"at": string,"changes": Json | null,"id": number,"note": string | null,"record_id": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "action": string,"actor_id"?: string | null,"at"?: string,"changes"?: Json | null,"id"?: never,"note"?: string | null,"record_id": string
+                  }
+                  Update: {
+                    "action"?: string,"actor_id"?: string | null,"at"?: string,"changes"?: Json | null,"id"?: never,"note"?: string | null,"record_id"?: string
+                  }
+                  Relationships: [
+                    
+                  ]
                 },"inspection_objects": {
                   Row: {
                     "area_id": string,"code": string,"company_code": string,"created_at": string,"created_by": string | null,"expires_on": string | null,"id": string,"is_active": boolean,"kind_code": string,"legacy_label": string | null,"location_id": string,"name": string,"spec": string | null,"updated_at": string
@@ -3053,6 +3087,15 @@ isOneToOne: false
                            },
 "inspection_cancel":
 { Args: { "p_id": string,"p_reason": string }; Returns: Json
+                           },
+"inspection_object_event_delete":
+{ Args: { "p_id": string,"p_reason": string }; Returns: Json
+                           },
+"inspection_object_event_save":
+{ Args: { "p": Json,"p_id": string }; Returns: Json
+                           },
+"object_manager":
+{ Args: Record<PropertyKey, never>; Returns: boolean
                            },
 "inspection_plan_actual":
 { Args: { "p_location"?: string,"p_month": number,"p_year": number }; Returns: {

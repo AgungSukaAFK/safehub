@@ -17,10 +17,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { MASTER_CONFIG, type MasterKind } from "@/lib/master-rules";
-
-export const masterHref = (kind: MasterKind, from?: string | null) =>
-  `/master?jenis=${kind}${from ? `&dari=${encodeURIComponent(from)}` : ""}`;
+import { MASTER_CONFIG, masterHref, type MasterKind } from "@/lib/master-rules";
 
 /** Admin saja. Satu jenis = tombol langsung; lebih = menu "Master Data ▾". */
 export function MasterShortcut({ kinds }: { kinds: MasterKind[] }) {

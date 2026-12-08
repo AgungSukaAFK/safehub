@@ -5,6 +5,8 @@ import { NoOffline } from "@/components/pwa/pwa-support";
 import { PageHeader } from "@/components/page-header";
 import { buttonVariants } from "@/components/ui/button";
 import { requireAccess } from "@/lib/auth";
+import { StickerBulkButton } from "@/components/sticker/object-sticker";
+import { getStickerData } from "@/lib/inspeksi";
 import { countMasters, getMasterOptions, listMaster } from "@/lib/master";
 import { isMasterKind, MASTER_CONFIG, MASTER_KINDS, type MasterKind } from "@/lib/master-rules";
 import { createClient } from "@/lib/supabase/server";
@@ -27,7 +29,12 @@ export default async function MasterPage({ searchParams }: PageProps<"/master">)
   const fromLabel = from ? (NAV_ITEMS.find((n) => n.href === from)?.label ?? null) : null;
   const tabHref = (k: MasterKind) => `/master?jenis=${k}${from ? `&dari=${encodeURIComponent(from)}` : ""}`;
   const supabase = await createClient();
-  const [rows, options, counts] = await Promise.all([listMaster(supabase, kind), getMasterOptions(supabase), countMasters(supabase)]);
+  const [rows, options, counts, stickers] = await Promise.all([
+    listMaster(supabase, kind),
+    getMasterOptions(supabase),
+    countMasters(supabase),
+    kind === "objek-inspeksi" ? getStickerData(supabase) : Promise.resolve(null),
+  ]);
 
   return (
     <>
@@ -36,11 +43,14 @@ export default async function MasterPage({ searchParams }: PageProps<"/master">)
         title="Master Data"
         description="Data acuan yang dipakai form dan laporan di semua modul."
         actions={
-          from && (
-            <Link href={from} className={buttonVariants({ variant: "outline" })}>
-              <ArrowLeft /> Kembali{fromLabel ? ` ke ${fromLabel}` : ""}
-            </Link>
-          )
+          <>
+            {stickers && stickers.length > 0 && <StickerBulkButton units={stickers} />}
+            {from && (
+              <Link href={from} className={buttonVariants({ variant: "outline" })}>
+                <ArrowLeft /> Kembali{fromLabel ? ` ke ${fromLabel}` : ""}
+              </Link>
+            )}
+          </>
         }
       />
       <nav aria-label="Jenis master" className="col-span-12 -mt-2 flex gap-1 overflow-x-auto pb-1">

@@ -83,6 +83,10 @@ const CODE_FIELD: MasterField = {
   hint: "Huruf kecil, angka, garis bawah. Tidak bisa diubah setelah disimpan.",
 };
 
+/** Tautan Master Data; `from` = halaman asal (tombol Kembali di /master). */
+export const masterHref = (kind: MasterKind, from?: string | null) =>
+  `/master?jenis=${kind}${from ? `&dari=${encodeURIComponent(from)}` : ""}`;
+
 export const MASTER_CONFIG: Record<MasterKind, MasterKindConfig> = {
   area: {
     label: "Area",

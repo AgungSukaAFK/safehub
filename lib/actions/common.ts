@@ -23,6 +23,7 @@ const LOG_ENTITIES = [
   "observations",
   "inspection_templates",
   "inspection_objects",
+  "inspection_object_events",
   "work_hours",
   "kpi_definitions",
   "tsp_programs",

@@ -16,8 +16,8 @@ import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
 import { BUCKET_LAMPIRAN } from "@/lib/app-config";
 import { compressImage, safeStorageName } from "@/lib/attachments";
-import type { InspectionDetail } from "@/lib/inspeksi";
-import { ANSWERS, type Answer } from "@/lib/inspeksi-rules";
+import type { InspectionAnswer, InspectionDetail } from "@/lib/inspeksi";
+import { ANSWER_LABEL, ANSWERS, formatQty, hasOptions, hasQty, itemRuleText, itemVerdict, measuredText, parseQty, type Answer } from "@/lib/inspeksi-rules";
 import { useFormDraft } from "@/lib/offline/use-form-draft";
 import { useOnline } from "@/lib/offline/use-online";
 import { createClient } from "@/lib/supabase/client";
@@ -29,6 +29,9 @@ type ItemState = {
   answer: Answer | "";
   comment: string;
   photos: string[];
+  /** jumlah yang ditemukan (teks isian) & kondisi yang dipilih; hanya butir berukuran/berkondisi */
+  qty: string;
+  option: string | null;
   finding: { on: boolean; description: string; risk: string; pic: string | null; due: string | null };
 };
 type State = Record<number, ItemState>;
@@ -63,6 +66,8 @@ export function ChecklistEditor({
             answer: a.answer ?? "",
             comment: a.comment ?? "",
             photos: a.photos,
+            qty: a.qtyValue === null ? "" : formatQty(a.qtyValue),
+            option: a.optionValue,
             finding: { on: a.answer === "noncompliant" && canCreateFindings, description: "", risk: defaultRisk, pic: userId, due: addDays(today, 7) },
           } satisfies ItemState,
         ]),
@@ -88,9 +93,12 @@ export function ChecklistEditor({
 
   // payload yang dikirim ke server (tanpa isian temuan, itu hanya saat kirim)
   const answersPayload = (s: State) =>
-    doc.answers.map((a) => ({ line_no: a.lineNo, answer: s[a.lineNo]?.answer ?? "", comment: s[a.lineNo]?.comment ?? "", photos: s[a.lineNo]?.photos ?? [] }));
+    doc.answers.map((a) => {
+      const it = s[a.lineNo];
+      return { line_no: a.lineNo, answer: it?.answer ?? "", comment: it?.comment ?? "", photos: it?.photos ?? [], qty_value: parseQty(it?.qty ?? ""), option_value: it?.option ?? null };
+    });
   const draftValues = useMemo(() => answersPayload(items), [items]); // eslint-disable-line react-hooks/exhaustive-deps
-  const draft = useFormDraft({ key: `inspeksi:${doc.id}`, userId, values: draftValues, isEmpty: (v) => v.every((x) => !x.answer && !x.comment && x.photos.length === 0) });
+  const draft = useFormDraft({ key: `inspeksi:${doc.id}`, userId, values: draftValues, isEmpty: (v) => v.every((x) => !x.answer && !x.comment && x.photos.length === 0 && x.qty_value === null && !x.option_value) });
 
   // simpan otomatis ke server (debounce); hanya bila ada jawaban/komentar/foto
   const json = JSON.stringify(draftValues);
@@ -112,6 +120,21 @@ export function ChecklistEditor({
   const patch = (line: number, p: Partial<ItemState>) => setItems((s) => ({ ...s, [line]: { ...s[line], ...p } }));
   const setAnswer = (line: number, answer: Answer) =>
     setItems((s) => ({ ...s, [line]: { ...s[line], answer, finding: { ...s[line].finding, on: answer === "noncompliant" && canCreateFindings } } }));
+  /** Isian jumlah/kondisi berubah → hasil dihitung ulang (ubahan manual sebelumnya gugur). */
+  const setMeasured = (a: InspectionAnswer, p: { qty?: string; option?: string | null }) =>
+    setItems((s) => {
+      const cur = { ...s[a.lineNo], ...p };
+      const answer = itemVerdict(a.rule, parseQty(cur.qty), cur.option) ?? "";
+      const on = answer === s[a.lineNo].answer ? cur.finding.on : answer === "noncompliant" && canCreateFindings;
+      return { ...s, [a.lineNo]: { ...cur, answer, finding: { ...cur.finding, on } } };
+    });
+  /** Hasil otomatis diubah pemeriksa (N/A bukan ubahan). */
+  const overridden = (a: InspectionAnswer) => {
+    const it = items[a.lineNo];
+    const auto = itemVerdict(a.rule, parseQty(it.qty), it.option);
+    return !!auto && !!it.answer && it.answer !== "na" && it.answer !== auto;
+  };
+  const commentMissing = doc.answers.filter((a) => overridden(a) && !items[a.lineNo].comment.trim());
   const patchFinding = (line: number, p: Partial<ItemState["finding"]>) => setItems((s) => ({ ...s, [line]: { ...s[line], finding: { ...s[line].finding, ...p } } }));
 
   const pickPhoto = async (files: File[]) => {
@@ -191,7 +214,7 @@ export function ChecklistEditor({
           if (d)
             setItems((s) => {
               const next = { ...s };
-              for (const x of d.values) if (next[x.line_no]) next[x.line_no] = { ...next[x.line_no], answer: x.answer as Answer | "", comment: x.comment, photos: x.photos };
+              for (const x of d.values) if (next[x.line_no]) next[x.line_no] = { ...next[x.line_no], answer: x.answer as Answer | "", comment: x.comment, photos: x.photos, qty: typeof x.qty_value === "number" ? formatQty(x.qty_value) : "", option: x.option_value ?? null };
               return next;
             });
         }}
@@ -231,12 +254,56 @@ export function ChecklistEditor({
         {doc.answers.map((a) => {
           const it = items[a.lineNo];
           const nc = it.answer === "noncompliant";
+          const measured = a.rule.kind !== "check";
+          const qty = parseQty(it.qty);
+          const auto = itemVerdict(a.rule, qty, it.option);
+          const changed = overridden(a);
+          const found = measuredText(a.rule, hasQty(a.rule.kind) ? qty : null, hasOptions(a.rule.kind) ? it.option : null);
           return (
             <li key={a.lineNo} id={`butir-${a.lineNo}`} className={cn("rounded-xl border bg-card p-3", nc && "border-red-300 dark:border-red-900")}>
               <div className="flex gap-3">
                 <span className="flex size-7 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{a.lineNo}</span>
-                <p className="min-w-0 flex-1 text-sm leading-snug">{a.itemText}</p>
+                <div className="min-w-0 flex-1">
+                  <p className="text-sm leading-snug">{a.itemText}</p>
+                  {measured && <p className="mt-0.5 text-xs text-muted-foreground">Syarat: {itemRuleText(a.rule)}</p>}
+                </div>
               </div>
+              {hasQty(a.rule.kind) && (
+                <div className="mt-3">
+                  <div className="flex items-center gap-2">
+                    <Input
+                      value={it.qty}
+                      inputMode="decimal"
+                      maxLength={16}
+                      placeholder="Jumlah ditemukan"
+                      aria-label={`Jumlah ditemukan butir ${a.lineNo}${a.rule.unit ? ` (${a.rule.unit})` : ""}`}
+                      aria-invalid={!!it.qty.trim() && qty === null}
+                      onChange={(e) => setMeasured(a, { qty: e.target.value })}
+                      className="h-11 max-w-48 text-base md:h-9 md:text-sm"
+                    />
+                    <span className="text-sm text-muted-foreground">{a.rule.unit}</span>
+                  </div>
+                  {!!it.qty.trim() && qty === null && <p className="mt-1 text-xs text-destructive">Isi angka 0 ke atas, maksimal 3 desimal.</p>}
+                </div>
+              )}
+              {hasOptions(a.rule.kind) && (
+                <div className="mt-3 flex flex-wrap gap-2" role="group" aria-label={`Kondisi butir ${a.lineNo}`}>
+                  {a.rule.options.map((o) => (
+                    <button
+                      key={o.label}
+                      type="button"
+                      aria-pressed={it.option === o.label}
+                      onClick={() => setMeasured(a, { option: o.label })}
+                      className={cn(
+                        "min-h-11 rounded-full border px-4 text-sm transition-colors hover:bg-accent md:min-h-9",
+                        it.option === o.label && "border-primary bg-primary/10 font-medium text-primary hover:bg-primary/15",
+                      )}
+                    >
+                      {o.label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <div className="mt-3 grid grid-cols-3 gap-2" role="radiogroup" aria-label={`Jawaban butir ${a.lineNo}`}>
                 {ANSWERS.map((o) => {
                   const on = it.answer === o.value;
@@ -246,6 +313,7 @@ export function ChecklistEditor({
                       type="button"
                       role="radio"
                       aria-checked={on}
+                      disabled={measured && !auto && o.value !== "na"}
                       onClick={() => setAnswer(a.lineNo, o.value)}
                       className={cn(
                         "flex min-h-11 items-center justify-center gap-1 rounded-lg border px-2 text-sm font-medium transition-colors",
@@ -253,6 +321,7 @@ export function ChecklistEditor({
                         on && o.value === "noncompliant" && "border-red-600 bg-red-50 text-red-800 dark:bg-red-950/40 dark:text-red-300",
                         on && o.value === "na" && "border-muted-foreground bg-muted",
                         !on && "hover:bg-accent",
+                        "disabled:pointer-events-none disabled:opacity-50",
                       )}
                     >
                       {on && o.value === "compliant" && <Check className="size-4" />}
@@ -262,8 +331,19 @@ export function ChecklistEditor({
                   );
                 })}
               </div>
+              {measured && (
+                <p className={cn("mt-1.5 text-xs", changed ? "text-amber-700 dark:text-amber-400" : "text-muted-foreground")}>
+                  {changed
+                    ? `Hasil otomatis: ${ANSWER_LABEL[auto!]}. Anda mengubahnya, jadi komentar wajib diisi.`
+                    : it.answer === "na"
+                      ? "Ditandai N/A."
+                      : auto
+                        ? "Dinilai otomatis dari syarat. Bisa diubah dengan komentar."
+                        : `Isi ${[hasQty(a.rule.kind) && "jumlah", hasOptions(a.rule.kind) && "kondisi"].filter(Boolean).join(" dan ")} untuk menilai butir ini.`}
+                </p>
+              )}
               <div className="mt-2 flex gap-2">
-                <Input value={it.comment} maxLength={1000} placeholder="Komentar (opsional)" aria-label={`Komentar butir ${a.lineNo}`} onChange={(e) => patch(a.lineNo, { comment: e.target.value })} className="h-11 text-base md:h-9 md:text-sm" />
+                <Input value={it.comment} maxLength={1000} placeholder={changed ? "Alasan hasil diubah (wajib)" : "Komentar (opsional)"} aria-invalid={changed && !it.comment.trim()} aria-label={`Komentar butir ${a.lineNo}`} onChange={(e) => patch(a.lineNo, { comment: e.target.value })} className="h-11 text-base md:h-9 md:text-sm" />
                 <Button
                   type="button"
                   variant={it.photos.length ? "secondary" : "outline"}
@@ -297,7 +377,7 @@ export function ChecklistEditor({
                           maxLength={4000}
                           value={it.finding.description}
                           aria-label="Uraian temuan"
-                          placeholder={`Ketidaksesuaian pada ${doc.objectText ?? doc.title}: ${a.itemText}`}
+                          placeholder={`Ketidaksesuaian pada ${doc.objectText ?? doc.title}: ${a.itemText}${found ? `. Ditemukan ${found}` : ""}`}
                           onChange={(e) => patchFinding(a.lineNo, { description: e.target.value })}
                           className="text-base md:text-sm"
                         />
@@ -327,8 +407,8 @@ export function ChecklistEditor({
             <Button
               type="button"
               className="h-11 md:h-9"
-              disabled={sending || !online || answered < total || findingsInvalid}
-              title={answered < total ? `Masih ${total - answered} butir belum dijawab` : findingsInvalid ? "Lengkapi prioritas, PIC, dan due date temuan" : undefined}
+              disabled={sending || !online || answered < total || commentMissing.length > 0 || findingsInvalid}
+              title={answered < total ? `Masih ${total - answered} butir belum dijawab` : commentMissing.length > 0 ? `Butir ${commentMissing.map((a) => a.lineNo).join(", ")}: komentar wajib karena hasil otomatis diubah` : findingsInvalid ? "Lengkapi prioritas, PIC, dan due date temuan" : undefined}
             >
               <Send /> Selesai & Kirim
             </Button>

@@ -9,6 +9,9 @@ import {
   monthKey,
   parseMonth,
   type InspectionView,
+  type ItemKind,
+  type ItemOption,
+  type ItemRule,
 } from "@/lib/inspeksi-rules";
 import { expiryOf, type Expiry } from "@/lib/expiry";
 import { getCompanies } from "@/lib/companies";
@@ -154,6 +157,12 @@ export type InspectionAnswer = {
   answer: "compliant" | "noncompliant" | "na" | null;
   comment: string | null;
   photos: string[];
+  /** syarat butir (snapshot saat dimulai); `kind: "check"` = butir biasa */
+  rule: ItemRule;
+  qtyValue: number | null;
+  optionValue: string | null;
+  /** hasil otomatis dari syarat; berbeda dari `answer` = diubah pemeriksa */
+  autoAnswer: "compliant" | "noncompliant" | null;
   finding: { id: string; code: string; status: string } | null;
 };
 
@@ -204,7 +213,7 @@ export async function getInspectionDetail(supabase: ServerClient, id: string): P
   if (!d) return null;
   const masters = await getK3Masters(supabase);
   const [answers, site, area, tpl, tplItems] = await Promise.all([
-    supabase.from("inspection_answers").select("line_no, item_text, answer, comment, photos, finding_id").eq("inspection_id", id).order("line_no"),
+    supabase.from("inspection_answers").select("line_no, item_text, answer, comment, photos, finding_id, kind, qty_min, qty_max, unit_label, options, qty_value, option_value, auto_answer").eq("inspection_id", id).order("line_no"),
     supabase.schema("public").from("locations").select("name").eq("id", d.location_id).maybeSingle(),
     supabase.from("areas").select("name").eq("id", d.area_id).maybeSingle(),
     d.template_id ? supabase.from("inspection_templates").select("finding_category").eq("id", d.template_id).maybeSingle() : Promise.resolve({ data: null }),
@@ -248,6 +257,10 @@ export async function getInspectionDetail(supabase: ServerClient, id: string): P
       answer: a.answer as InspectionAnswer["answer"],
       comment: a.comment,
       photos: a.photos ?? [],
+      rule: { kind: a.kind as ItemKind, qtyMin: a.qty_min, qtyMax: a.qty_max, unit: a.unit_label, options: (a.options as ItemOption[] | null) ?? [] },
+      qtyValue: a.qty_value,
+      optionValue: a.option_value,
+      autoAnswer: a.auto_answer as InspectionAnswer["autoAnswer"],
       finding: a.finding_id ? (findings.find((f) => f.id === a.finding_id) ?? null) : null,
     })),
     templateItems: tplItems.count ?? 0,
@@ -298,7 +311,7 @@ export async function listTemplates(supabase: ServerClient): Promise<TemplateRow
 export async function getTemplate(supabase: ServerClient, id: string) {
   const [{ data: t }, { data: items }] = await Promise.all([
     supabase.from("inspection_templates").select("id, name, type_code, object_kinds, finding_category, is_active").eq("id", id).maybeSingle(),
-    supabase.from("inspection_template_items").select("text").eq("template_id", id).order("line_no"),
+    supabase.from("inspection_template_items").select("text, kind, qty_min, qty_max, unit_code, options").eq("template_id", id).order("line_no"),
   ]);
   if (!t) return null;
   return {
@@ -308,7 +321,14 @@ export async function getTemplate(supabase: ServerClient, id: string) {
     objectKinds: t.object_kinds,
     findingCategory: t.finding_category,
     isActive: t.is_active,
-    items: (items ?? []).map((i) => i.text),
+    items: (items ?? []).map((i) => ({
+      text: i.text,
+      kind: i.kind as ItemKind,
+      qty_min: i.qty_min,
+      qty_max: i.qty_max,
+      unit_code: i.unit_code,
+      options: i.options as ItemOption[] | null,
+    })),
   };
 }
 

@@ -4,7 +4,7 @@
 import { z } from "zod";
 import type { StatusColor } from "@/lib/status";
 
-export const MASTER_KINDS = ["area", "kategori-kejadian", "kategori-temuan", "jenis-inspeksi", "jenis-objek", "objek-inspeksi", "tingkat-risiko", "mitra", "gudang-apd", "site", "jabatan"] as const;
+export const MASTER_KINDS = ["area", "kategori-kejadian", "kategori-temuan", "jenis-inspeksi", "jenis-objek", "objek-inspeksi", "satuan", "tingkat-risiko", "mitra", "gudang-apd", "site", "jabatan"] as const;
 export type MasterKind = (typeof MASTER_KINDS)[number];
 export type EditableKind = Exclude<MasterKind, "site" | "jabatan">;
 
@@ -173,6 +173,21 @@ export const MASTER_CONFIG: Record<MasterKind, MasterKindConfig> = {
       SORT_FIELD,
     ],
   },
+  satuan: {
+    label: "Satuan",
+    description: "Satuan untuk butir checklist inspeksi yang berisi jumlah (pcs, kg, bar, ...). Inspeksi yang sudah dimulai tetap memakai nama satuan saat itu.",
+    editable: true,
+    columns: [
+      { key: "code", label: "Kode" },
+      { key: "sort_order", label: "Urutan" },
+    ],
+    fields: [
+      CODE_FIELD,
+      { name: "name", label: "Nama satuan", type: "text", required: true, maxLength: 20, hint: "Tampil di belakang angka, mis. 5 pcs." },
+      { name: "description", label: "Keterangan", type: "textarea", maxLength: 500 },
+      SORT_FIELD,
+    ],
+  },
   "objek-inspeksi": {
     label: "Objek Inspeksi",
     nameLabel: "Lokasi detail",
@@ -305,6 +320,7 @@ export const MASTER_SCHEMAS = {
     sort_order: sortOrder,
     is_active: isActive,
   }),
+  satuan: z.object({ code, name: z.string().trim().min(1, "Wajib diisi").max(20, "Maksimal 20 karakter"), description, sort_order: sortOrder, is_active: isActive }),
   "objek-inspeksi": z.object({
     kind_code: z.string().min(1, "Pilih jenis objek"),
     company_code: z.string().regex(/^[A-Z][A-Z0-9_]{1,15}$/, "Pilih perusahaan"),
@@ -350,7 +366,7 @@ export const MASTER_TABLES: Record<
   EditableKind,
   {
     table: "areas" | "master_items" | "contractors" | "apd_warehouses" | "inspection_objects";
-    itemKind?: "incident_category" | "finding_category" | "risk_level" | "inspection_type" | "inspection_object_kind";
+    itemKind?: "incident_category" | "finding_category" | "risk_level" | "inspection_type" | "inspection_object_kind" | "inspection_unit";
   }
 > = {
   area: { table: "areas" },
@@ -359,6 +375,7 @@ export const MASTER_TABLES: Record<
   "jenis-inspeksi": { table: "master_items", itemKind: "inspection_type" },
   "jenis-objek": { table: "master_items", itemKind: "inspection_object_kind" },
   "objek-inspeksi": { table: "inspection_objects" },
+  satuan: { table: "master_items", itemKind: "inspection_unit" },
   "tingkat-risiko": { table: "master_items", itemKind: "risk_level" },
   mitra: { table: "contractors" },
   "gudang-apd": { table: "apd_warehouses" },

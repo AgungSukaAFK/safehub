@@ -33,6 +33,66 @@ export const ANSWERS = [
 export type Answer = (typeof ANSWERS)[number]["value"];
 export const ANSWER_LABEL: Record<string, string> = Object.fromEntries(ANSWERS.map((a) => [a.value, a.label]));
 
+// ---------------------------------------------------------------- butir checklist (39: berukuran & berkondisi)
+export const ITEM_KINDS = [
+  { value: "check", label: "Sesuai / Tidak Sesuai" },
+  { value: "quantity", label: "Jumlah" },
+  { value: "condition", label: "Kondisi" },
+  { value: "quantity_condition", label: "Jumlah + kondisi" },
+] as const;
+export type ItemKind = (typeof ITEM_KINDS)[number]["value"];
+export type ItemOption = { label: string; ok: boolean };
+export const MAX_ITEM_OPTIONS = 10;
+export const DEFAULT_ITEM_OPTIONS: ItemOption[] = [
+  { label: "Baik", ok: true },
+  { label: "Rusak", ok: false },
+];
+export const hasQty = (k: ItemKind) => k === "quantity" || k === "quantity_condition";
+export const hasOptions = (k: ItemKind) => k === "condition" || k === "quantity_condition";
+
+/** Syarat satu butir. `unit` = nama satuan untuk tampilan. */
+export type ItemRule = { kind: ItemKind; qtyMin: number | null; qtyMax: number | null; unit: string | null; options: ItemOption[] };
+
+const MAX_QTY = 1_000_000_000;
+const QTY_FORMAT = new Intl.NumberFormat("id-ID", { maximumFractionDigits: 3 });
+export const formatQty = (n: number) => QTY_FORMAT.format(n);
+
+/** Teks isian → angka >= 0 (maks. 3 desimal); koma atau titik = desimal, `1.500` = seribu lima ratus. null = kosong/tidak valid. */
+export function parseQty(v: string): number | null {
+  let s = v.trim();
+  if (/^[1-9]\d{0,2}(\.\d{3})+(,\d*)?$/.test(s)) s = s.replace(/\./g, "");
+  s = s.replace(",", ".");
+  if (!/^\d+(\.\d{0,3})?$/.test(s)) return null;
+  const n = Number(s);
+  return n <= MAX_QTY ? n : null;
+}
+
+/** Hasil otomatis; null = butir biasa atau isian belum lengkap. Cermin `inspection_item_verdict` di DB (39). */
+export function itemVerdict(r: ItemRule, qty: number | null, option: string | null): "compliant" | "noncompliant" | null {
+  if (r.kind === "check" || (hasQty(r.kind) && qty === null) || (hasOptions(r.kind) && !option)) return null;
+  if (hasQty(r.kind) && qty !== null && ((r.qtyMin !== null && qty < r.qtyMin) || (r.qtyMax !== null && qty > r.qtyMax))) return "noncompliant";
+  if (hasOptions(r.kind) && !r.options.some((o) => o.ok && o.label === option)) return "noncompliant";
+  return "compliant";
+}
+
+/** Syarat sebagai teks, mis. "minimal 5 pcs · kondisi Baik"; "" untuk butir biasa. */
+export function itemRuleText(r: ItemRule): string {
+  const parts: string[] = [];
+  const unit = r.unit ? ` ${r.unit}` : "";
+  if (hasQty(r.kind)) {
+    if (r.qtyMin !== null && r.qtyMax !== null) parts.push(r.qtyMin === r.qtyMax ? `tepat ${formatQty(r.qtyMin)}${unit}` : `${formatQty(r.qtyMin)} sampai ${formatQty(r.qtyMax)}${unit}`);
+    else if (r.qtyMin !== null) parts.push(`minimal ${formatQty(r.qtyMin)}${unit}`);
+    else if (r.qtyMax !== null) parts.push(`maksimal ${formatQty(r.qtyMax)}${unit}`);
+  }
+  if (hasOptions(r.kind)) parts.push(`kondisi ${r.options.filter((o) => o.ok).map((o) => o.label).join(" / ")}`);
+  return parts.join(" · ");
+}
+
+/** Yang ditemukan pemeriksa, mis. "3 pcs · Rusak"; "" bila kosong. */
+export function measuredText(r: ItemRule, qty: number | null, option: string | null): string {
+  return [qty !== null ? `${formatQty(qty)}${r.unit ? ` ${r.unit}` : ""}` : "", option ?? ""].filter(Boolean).join(" · ");
+}
+
 export const INSPECTION_VIEWS = ["kalender", "daftar"] as const;
 export type InspectionView = (typeof INSPECTION_VIEWS)[number];
 export const INSPECTION_SORTS = ["tanggal", "jenis", "status"] as const;
@@ -72,6 +132,8 @@ export const answerSchema = z.object({
   answer: z.enum(["", "compliant", "noncompliant", "na"]),
   comment: z.string().trim().max(1000).default(""),
   photos: z.array(z.string().max(300)).max(5).default([]),
+  qty_value: z.number().min(0).max(MAX_QTY).nullable().default(null),
+  option_value: z.string().max(60).nullable().default(null),
 });
 export const answersSchema = z.array(answerSchema).max(100);
 export type AnswerInput = z.input<typeof answerSchema>;
@@ -86,13 +148,40 @@ export const submitFindingSchema = z.object({
 export const submitFindingsSchema = z.array(submitFindingSchema).max(100);
 export type SubmitFindingInput = z.input<typeof submitFindingSchema>;
 
+const itemQty = z.number().min(0, "Jumlah tidak boleh negatif").max(MAX_QTY, "Jumlah terlalu besar").nullable().default(null);
+/** Satu butir template. Bentuk = `items[]` RPC inspection_template_save. */
+export const templateItemSchema = z
+  .object({
+    text: z.string().trim().min(3, "Teks butir minimal 3 karakter").max(500, "Teks butir maksimal 500 karakter"),
+    kind: z.enum(["check", "quantity", "condition", "quantity_condition"]),
+    qty_min: itemQty,
+    qty_max: itemQty,
+    unit_code: z.string().max(41).nullable().default(null),
+    options: z.array(z.object({ label: z.string().trim().min(1, "Nama kondisi wajib diisi").max(60, "Nama kondisi maksimal 60 karakter"), ok: z.boolean() })).max(MAX_ITEM_OPTIONS, `Maksimal ${MAX_ITEM_OPTIONS} kondisi`).nullable().default(null),
+  })
+  .superRefine((v, ctx) => {
+    const bad = (message: string) => ctx.addIssue({ code: z.ZodIssueCode.custom, message });
+    if (hasQty(v.kind)) {
+      if (v.qty_min === null && v.qty_max === null) bad("Isi jumlah minimal dan/atau maksimal");
+      else if (v.qty_min !== null && v.qty_max !== null && v.qty_min > v.qty_max) bad("Jumlah minimal tidak boleh melebihi maksimal");
+      if (!v.unit_code) bad("Pilih satuan");
+    }
+    if (hasOptions(v.kind)) {
+      const o = v.options ?? [];
+      if (o.length < 2) bad("Isi minimal 2 pilihan kondisi");
+      else if (!o.some((x) => x.ok)) bad("Tandai minimal satu kondisi sebagai Sesuai");
+      if (new Set(o.map((x) => x.label.toLowerCase())).size < o.length) bad("Nama kondisi tidak boleh sama");
+    }
+  });
+export type TemplateItemInput = z.input<typeof templateItemSchema>;
+
 export const templateSchema = z.object({
   type_code: z.string().min(1, "Pilih jenis inspeksi"),
   name: z.string().trim().min(3, "Nama minimal 3 karakter").max(120),
   object_kinds: z.array(z.string().regex(/^[a-z][a-z0-9]{1,11}$/)).min(1, "Pilih minimal satu jenis objek").max(10, "Maksimal 10 jenis objek"),
   finding_category: z.string().min(1, "Pilih kategori temuan"),
   is_active: z.boolean().default(true),
-  items: z.array(z.string().trim().max(500)).max(100),
+  items: z.array(templateItemSchema).min(1, "Minimal 1 butir").max(100),
 });
 export type TemplateInput = z.input<typeof templateSchema>;
 

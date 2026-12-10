@@ -101,10 +101,8 @@ export async function saveTemplateAction(id: string | null, values: unknown): Pr
   if (id && !isUuid(id)) return fail("Template tidak valid.");
   const parsed = templateSchema.safeParse(values);
   if (!parsed.success) return invalid(parsed.error);
-  const items = parsed.data.items.filter((t) => t.trim().length > 0);
-  if (items.length === 0) return fail("Tambahkan minimal satu butir checklist.", { items: ["Minimal 1 butir"] });
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("inspection_template_save", { p_id: id as string, p: { ...parsed.data, items } });
+  const { data, error } = await supabase.rpc("inspection_template_save", { p_id: id as string, p: parsed.data });
   if (error) return k3DbError(error);
   revalidatePath("/inspeksi/template");
   return ok(id ? "Template diperbarui." : "Template dibuat.", { id: (data as { id: string }).id });

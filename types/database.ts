@@ -1334,14 +1334,14 @@ isOneToOne: false
                   ]
                 },"inspection_answers": {
                   Row: {
-                    "answer": string | null,"comment": string | null,"finding_id": string | null,"id": string,"inspection_id": string,"item_text": string,"line_no": number,"photos": (string)[]
+                    "answer": string | null,"comment": string | null,"finding_id": string | null,"id": string,"inspection_id": string,"item_text": string,"line_no": number,"photos": (string)[],"auto_answer": string | null,"kind": string,"option_value": string | null,"options": Json | null,"qty_max": number | null,"qty_min": number | null,"qty_value": number | null,"unit_label": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "answer"?: string | null,"comment"?: string | null,"finding_id"?: string | null,"id"?: string,"inspection_id": string,"item_text": string,"line_no": number,"photos"?: (string)[]
+                    "answer"?: string | null,"comment"?: string | null,"finding_id"?: string | null,"id"?: string,"inspection_id": string,"item_text": string,"line_no": number,"photos"?: (string)[],"auto_answer"?: string | null,"kind"?: string,"option_value"?: string | null,"options"?: Json | null,"qty_max"?: number | null,"qty_min"?: number | null,"qty_value"?: number | null,"unit_label"?: string | null
                   }
                   Update: {
-                    "answer"?: string | null,"comment"?: string | null,"finding_id"?: string | null,"id"?: string,"inspection_id"?: string,"item_text"?: string,"line_no"?: number,"photos"?: (string)[]
+                    "answer"?: string | null,"comment"?: string | null,"finding_id"?: string | null,"id"?: string,"inspection_id"?: string,"item_text"?: string,"line_no"?: number,"photos"?: (string)[],"auto_answer"?: string | null,"kind"?: string,"option_value"?: string | null,"options"?: Json | null,"qty_max"?: number | null,"qty_min"?: number | null,"qty_value"?: number | null,"unit_label"?: string | null
                   }
                   Relationships: [
                     {
@@ -1428,14 +1428,14 @@ isOneToOne: false
                   ]
                 },"inspection_template_items": {
                   Row: {
-                    "id": string,"line_no": number,"template_id": string,"text": string
+                    "id": string,"line_no": number,"template_id": string,"text": string,"kind": string,"options": Json | null,"qty_max": number | null,"qty_min": number | null,"unit_code": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"line_no": number,"template_id": string,"text": string
+                    "id"?: string,"line_no": number,"template_id": string,"text": string,"kind"?: string,"options"?: Json | null,"qty_max"?: number | null,"qty_min"?: number | null,"unit_code"?: string | null
                   }
                   Update: {
-                    "id"?: string,"line_no"?: number,"template_id"?: string,"text"?: string
+                    "id"?: string,"line_no"?: number,"template_id"?: string,"text"?: string,"kind"?: string,"options"?: Json | null,"qty_max"?: number | null,"qty_min"?: number | null,"unit_code"?: string | null
                   }
                   Relationships: [
                     {

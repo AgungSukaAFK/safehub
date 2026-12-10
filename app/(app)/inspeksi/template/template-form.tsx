@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Save } from "lucide-react";
-import { ChecklistItemsEditor, type ItemRow } from "./items-editor";
+import { ChecklistItemsEditor, itemProblem, toItemInput, toItemRow } from "./items-editor";
 import { Field } from "@/components/form-bits";
 import { MasterInlineLink } from "@/components/master-shortcut";
 import { useApp } from "@/components/providers/app-context";
@@ -14,6 +14,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { FormState } from "@/lib/form-state";
+import type { TemplateItemInput } from "@/lib/inspeksi-rules";
 import { useOnline } from "@/lib/offline/use-online";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
@@ -25,27 +26,37 @@ export function TemplateForm({
   types,
   categories,
   objectKinds,
+  units,
 }: {
   id: string | null;
-  initial: { name: string; typeCode: string; objectKinds: string[]; findingCategory: string; isActive: boolean; items: string[] };
+  initial: { name: string; typeCode: string; objectKinds: string[]; findingCategory: string; isActive: boolean; items: TemplateItemInput[] };
   types: SelectOption[];
   categories: SelectOption[];
   /** jenis objek inspeksi (Master Data → Jenis Objek) */
   objectKinds: SelectOption[];
+  /** satuan butir berjumlah (Master Data → Satuan) */
+  units: SelectOption[];
 }) {
   const router = useRouter();
   const online = useOnline();
   const { access } = useApp();
   const isAdmin = access.role === "admin" || access.platformAdmin;
-  const [v, setV] = useState(() => ({ ...initial, rows: initial.items.map((text, i): ItemRow => ({ key: `i${i}`, text })) }));
+  const [v, setV] = useState(() => ({ ...initial, rows: initial.items.map((item, i) => toItemRow(item, `i${i}`)) }));
+  const [tried, setTried] = useState(false);
   const [state, setState] = useState<FormState | null>(null);
   const [pending, setPending] = useState(false);
-  const items = v.rows.map((r) => r.text.trim()).filter(Boolean);
+  const items = v.rows.filter((r) => r.text.trim()).map(toItemInput);
   const set = <K extends keyof typeof v>(k: K, val: (typeof v)[K]) => setV((p) => ({ ...p, [k]: val }));
   const err = (k: string) => state?.fieldErrors?.[k]?.[0];
   const toggleKind = (k: string) => set("objectKinds", v.objectKinds.includes(k) ? v.objectKinds.filter((x) => x !== k) : [...v.objectKinds, k]);
 
   const save = async () => {
+    setTried(true);
+    const bad = v.rows.findIndex((r) => itemProblem(r));
+    if (bad >= 0) {
+      toast.error(`Butir ${bad + 1}: ${itemProblem(v.rows[bad])}.`);
+      return;
+    }
     setPending(true);
     const res = await saveTemplateAction(id, {
       type_code: v.typeCode,
@@ -120,7 +131,13 @@ export function TemplateForm({
         </div>
       </Content>
       <Content title="Butir Checklist" description={`${items.length} butir · maks. 100`} size="lg">
-        <ChecklistItemsEditor rows={v.rows} onChange={(rows) => set("rows", rows)} error={err("items")} />
+        <p className="mb-3 text-sm text-muted-foreground">
+          Butir Jumlah dan Kondisi dinilai otomatis dari syarat yang Anda isi. Pemeriksa tetap bisa mengubah hasilnya dengan komentar.
+        </p>
+        <ChecklistItemsEditor rows={v.rows} onChange={(rows) => set("rows", rows)} units={units} error={err("items")} showProblems={tried} />
+        <span className="mt-2 block">
+          <MasterInlineLink kind="satuan">Kelola satuan</MasterInlineLink>
+        </span>
       </Content>
       <div className="flex justify-end gap-2">
         <Button type="button" variant="outline" onClick={() => router.push("/inspeksi/template")}>

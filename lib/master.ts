@@ -107,13 +107,14 @@ export async function listMaster(supabase: ServerClient, kind: MasterKind): Prom
 /** Jumlah baris per jenis (untuk tab). */
 export async function countMasters(supabase: ServerClient): Promise<Record<MasterKind, number>> {
   const head = { count: "exact" as const, head: true };
-  const [area, cat, fcat, itype, okind, objects, risk, mitra, gudang, site, jabatan] = await Promise.all([
+  const [area, cat, fcat, itype, okind, objects, unit, risk, mitra, gudang, site, jabatan] = await Promise.all([
     supabase.from("areas").select("id", head),
     supabase.from("master_items").select("id", head).eq("kind", "incident_category"),
     supabase.from("master_items").select("id", head).eq("kind", "finding_category"),
     supabase.from("master_items").select("id", head).eq("kind", "inspection_type"),
     supabase.from("master_items").select("id", head).eq("kind", "inspection_object_kind"),
     supabase.from("inspection_objects").select("id", head),
+    supabase.from("master_items").select("id", head).eq("kind", "inspection_unit"),
     supabase.from("master_items").select("id", head).eq("kind", "risk_level"),
     supabase.from("contractors").select("id", head),
     supabase.from("apd_warehouses").select("id", head),
@@ -127,6 +128,7 @@ export async function countMasters(supabase: ServerClient): Promise<Record<Maste
     "jenis-inspeksi": itype.count ?? 0,
     "jenis-objek": okind.count ?? 0,
     "objek-inspeksi": objects.count ?? 0,
+    satuan: unit.count ?? 0,
     "tingkat-risiko": risk.count ?? 0,
     mitra: mitra.count ?? 0,
     "gudang-apd": gudang.count ?? 0,

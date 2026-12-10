@@ -20,7 +20,7 @@ import { UserProfileCard } from "@/components/user/user-profile-card";
 import { BUCKET_LAMPIRAN } from "@/lib/app-config";
 import { formatDateTime } from "@/lib/format";
 import type { InspectionDetail } from "@/lib/inspeksi";
-import { ANSWER_LABEL, INSPECTION_FIELD_LABELS, INSPECTION_STATUS } from "@/lib/inspeksi-rules";
+import { ANSWER_LABEL, INSPECTION_FIELD_LABELS, INSPECTION_STATUS, itemRuleText, measuredText } from "@/lib/inspeksi-rules";
 import { useOnline } from "@/lib/offline/use-online";
 import { FINDING_STATUS } from "@/lib/temuan-rules";
 import { createClient } from "@/lib/supabase/client";
@@ -223,7 +223,17 @@ export function InspeksiDetailView({
                   <li key={a.lineNo} className={cn("rounded-lg border p-3", a.answer === "noncompliant" && "border-red-300 bg-red-50/50 dark:border-red-900 dark:bg-red-950/20")}>
                     <div className="flex items-start gap-3">
                       <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-muted text-xs font-semibold">{a.lineNo}</span>
-                      <p className="min-w-0 flex-1 text-sm">{a.itemText}</p>
+                      <div className="min-w-0 flex-1 text-sm">
+                        <p>{a.itemText}</p>
+                        {a.rule.kind !== "check" && (
+                          <p className="mt-0.5 text-xs text-muted-foreground">
+                            Ditemukan: <strong className="font-medium text-foreground">{measuredText(a.rule, a.qtyValue, a.optionValue) || "-"}</strong> · Syarat: {itemRuleText(a.rule)}
+                          </p>
+                        )}
+                        {a.autoAnswer && a.answer && a.answer !== "na" && a.answer !== a.autoAnswer && (
+                          <p className="mt-0.5 text-xs text-amber-700 dark:text-amber-400">Diubah pemeriksa (hasil otomatis: {ANSWER_LABEL[a.autoAnswer]})</p>
+                        )}
+                      </div>
                       <span
                         className={cn(
                           "flex shrink-0 items-center gap-1 rounded-md border px-2 py-0.5 text-xs font-medium",

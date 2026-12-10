@@ -1232,4 +1232,16 @@ begin
     ) as x(kind, area, name, spec, days, legacy)
     join __APP__.areas a on a.location_id = v_site and a.name = x.area
    order by x.kind, x.area, x.name;
+  -- 39: contoh butir berukuran & berkondisi
+  insert into __APP__.inspection_templates (type_code, name, object_kinds, finding_category)
+  values ('first_aid_fire', 'Isi Kotak P3K', '{p3k}', 'equipment_ppe');
+  insert into __APP__.inspection_template_items (template_id, line_no, text, kind, qty_min, qty_max, unit_code, options)
+  select t.id, x.no, x.txt, x.kind, x.mn, x.mx, x.unit, x.opts::jsonb
+    from __APP__.inspection_templates t, (values
+      (1, 'Kotak mudah dijangkau dan tidak terhalang', 'check', null::numeric, null::numeric, null, null),
+      (2, 'Kasa steril terbungkus', 'quantity', 20, null, 'pcs', null),
+      (3, 'Perban lebar 5 cm', 'quantity_condition', 2, null, 'rol', '[{"label":"Baik","ok":true},{"label":"Rusak","ok":false},{"label":"Kedaluwarsa","ok":false}]'),
+      (4, 'Kondisi fisik kotak', 'condition', null, null, null, '[{"label":"Baik","ok":true},{"label":"Penyok","ok":true},{"label":"Rusak","ok":false}]')
+    ) as x(no, txt, kind, mn, mx, unit, opts)
+   where t.name = 'Isi Kotak P3K';
 end $$;

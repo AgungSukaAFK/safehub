@@ -27,7 +27,7 @@ export default async function TemplateListPage() {
         description="Checklist per jenis inspeksi. Perubahan hanya berlaku untuk inspeksi yang dimulai sesudahnya."
         actions={
           <>
-            <MasterShortcut kinds={["jenis-inspeksi", "jenis-objek", "objek-inspeksi", "kategori-temuan"]} />
+            <MasterShortcut kinds={["jenis-inspeksi", "jenis-objek", "objek-inspeksi", "satuan", "kategori-temuan"]} />
             <Link href="/inspeksi/template/baru" className={buttonVariants()}>
               <Plus /> Template Baru
             </Link>

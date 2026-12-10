@@ -25,6 +25,7 @@ export default async function TemplateUbahPage({ params }: PageProps<"/inspeksi/
       types={masters.inspectionTypes.filter((t) => t.isActive || t.value === tpl.typeCode).map((t) => ({ value: t.value, label: t.label }))}
       categories={masters.findingCategories.filter((t) => t.isActive || t.value === tpl.findingCategory).map((t) => ({ value: t.value, label: t.label }))}
       objectKinds={masters.objectKinds.filter((t) => t.isActive || tpl.objectKinds.includes(t.value)).map((t) => ({ value: t.value, label: t.label }))}
+      units={masters.units.filter((t) => t.isActive || tpl.items.some((i) => i.unit_code === t.value)).map((t) => ({ value: t.value, label: t.label }))}
     />
   );
 }

@@ -14,10 +14,11 @@ export default async function TemplateBaruPage() {
   return (
     <TemplateForm
       id={null}
-      initial={{ name: "", typeCode: "", objectKinds: [], findingCategory: "operational_safety", isActive: true, items: [""] }}
+      initial={{ name: "", typeCode: "", objectKinds: [], findingCategory: "operational_safety", isActive: true, items: [{ text: "", kind: "check" }] }}
       types={masters.inspectionTypes.filter((t) => t.isActive).map((t) => ({ value: t.value, label: t.label }))}
       categories={masters.findingCategories.filter((t) => t.isActive).map((t) => ({ value: t.value, label: t.label }))}
       objectKinds={masters.objectKinds.filter((t) => t.isActive).map((t) => ({ value: t.value, label: t.label }))}
+      units={masters.units.filter((t) => t.isActive).map((t) => ({ value: t.value, label: t.label }))}
     />
   );
 }

@@ -288,6 +288,13 @@ Spesifikasi & keputusan sendiri T1-T9: [docs/spec/fase-2-inspeksi-dashboard.md](
   dibersihkan. File lampiran: RPC mengembalikan `files`, Server Action menghapusnya lewat Storage API sesi user (`removeAttachments`, lib/k3-actions.ts);
   policy read+delete lampiran mengizinkan file YATIM bagi admin / penghapus record (`k3_attachment_orphan`, cek baris log `delete`). UI: `DeleteRecordButton`
   (`components/detail/`) di header detail inspeksi & observasi. `types/database.ts` untuk 38 diedit manual.
+- **Butir checklist berukuran & berkondisi** (`db/app/39_inspeksi_butir_ukur.sql`, uji `db/tests/27_inspeksi_butir_ukur.sql`, keputusan user 2026-12-10): jenis butir
+  `check` (lama) | `quantity` (min dan/atau maks + satuan, 0 ke atas, 3 desimal) | `condition` (2-10 pilihan `{label, ok}`) | `quantity_condition` (sesuai hanya bila keduanya).
+  Satuan = master_items kind `inspection_unit` (Master Data → Satuan). Syarat + nama satuan disalin ke `inspection_answers` saat mulai (snapshot). Hasil otomatis = kolom turunan
+  `auto_answer` (`inspection_item_verdict`; cermin TS `itemVerdict`, ubah keduanya bersamaan); pemeriksa boleh mengubahnya, komentar wajib saat kirim; N/A tanpa nilai.
+  `items` RPC template = teks (format lama) atau objek `{text, kind, qty_min, qty_max, unit_code, options}`. Isian angka lewat `parseQty` (koma/titik desimal, `1.500` = 1500).
+  **DB dipasang SEBELUM deploy app** (app baru + DB lama: butir template tersimpan sebagai teks JSON). 38 + 39: serah-terima
+  `db/out/supabase/inspeksi-hapus-ukur-20261210/`, terpasang di lourdes-db `f989ac4` (2026-12-10). `types/database.ts` untuk 39 diedit manual.
 - **Pintasan Master Data** (admin saja): `MasterShortcut kinds={[...]}` (`components/master-shortcut.tsx`) di PageHeader halaman yang isiannya dari
   Master Data (Inspeksi, Template, Kejadian, Temuan, Observasi, APD); `MasterInlineLink` di dalam form/kosong-state. Tautan membawa `dari=<path>` →
   `/master` menampilkan "Kembali (ke <menu>)" dan mempertahankan `dari` di tab jenis. Halaman baru yang memakai master: tambahkan pintasannya.

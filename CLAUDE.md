@@ -143,6 +143,9 @@ Rancangan modul & keputusan D1–D15 ada di [rancangan-implementasi.md](rancanga
   (`lib/master-rules.ts` = konfigurasi per jenis + zod, `lib/master.ts`, `saveMasterAction`). Site &
   jabatan hanya ditampilkan; unit dibaca dari sistem maintenance (D7, D15: sebelum fase 5 isian bebas
   `unit_code` + `unit_label`).
+- **Data master nonaktif TIDAK tampil di dropdown mana pun** (form maupun filter; keputusan user 2026-12-10). Satu pengecualian: form ubah tetap memuat nilai
+  nonaktif yang sudah tersimpan di record itu (supaya tidak hilang saat disimpan). Opsi filter dikirim lengkap dengan `inactive: true` (`FilterOption`): disembunyikan
+  dari daftar, labelnya tetap dipakai chip/URL lama. Form Master Data = `formOptionsOf` (master-view.tsx); area di site nonaktif dianggap nonaktif.
 - **Penomoran** (D3, menyimpang dari backend-guide §5): `next_doc_number(prefix, company, 'year')` →
   `KJD-2026-0001`, reset tahunan per prefix per company (period `Y2026`). Mode `'month'` (default) tetap
   untuk contoh Pengajuan. Nomor unik per `(company_code, code)`.

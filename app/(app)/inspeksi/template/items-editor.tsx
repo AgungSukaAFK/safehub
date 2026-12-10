@@ -26,6 +26,9 @@ import {
 } from "@/lib/inspeksi-rules";
 import { cn } from "@/lib/utils";
 
+/** `inactive` = satuan nonaktif: hanya tampil di butir yang sudah memakainya. */
+export type UnitOption = SelectOption & { inactive?: boolean };
+
 /** min/max = teks apa adanya (diubah ke angka saat validasi/simpan). */
 export type ItemRow = { key: string; text: string; kind: ItemKind; min: string; max: string; unit: string | null; options: ItemOption[] };
 
@@ -80,7 +83,7 @@ export function ChecklistItemsEditor({
   rows: ItemRow[];
   onChange: (rows: ItemRow[]) => void;
   /** satuan (Master Data → Satuan) */
-  units: SelectOption[];
+  units: UnitOption[];
   error?: string;
   /** tampilkan masalah per butir (setelah mencoba menyimpan) */
   showProblems?: boolean;
@@ -102,6 +105,11 @@ export function ChecklistItemsEditor({
   }, [rows]);
 
   const newKey = () => `n${++seq.current}`;
+  // satuan nonaktif tidak diwariskan ke butir baru
+  const like = (from: ItemRow | undefined, key: string, text?: string): ItemRow => {
+    const r = rowLike(from, key, text);
+    return units.some((u) => u.value === r.unit && !u.inactive) ? r : { ...r, unit: null };
+  };
   const full = rows.length >= MAX_ITEMS;
 
   const update = (i: number, p: Partial<ItemRow>) => onChange(rows.map((r, j) => (j === i ? { ...r, ...p } : r)));
@@ -109,7 +117,7 @@ export function ChecklistItemsEditor({
   const insertAfter = (i: number, texts: string[] = [""]) => {
     const room = MAX_ITEMS - rows.length;
     if (room <= 0) return;
-    const added = texts.slice(0, room).map((text) => rowLike(rows[i], newKey(), text));
+    const added = texts.slice(0, room).map((text) => like(rows[i], newKey(), text));
     focusNext.current = { key: added[added.length - 1].key, at: "end" };
     onChange([...rows.slice(0, i + 1), ...added, ...rows.slice(i + 1)]);
   };
@@ -141,7 +149,7 @@ export function ChecklistItemsEditor({
         if (full) return;
         const key = newKey();
         focusNext.current = { key, at: "start" };
-        onChange([...rows.slice(0, i), { ...rows[i], text: head }, rowLike(rows[i], key, tail), ...rows.slice(i + 1)]);
+        onChange([...rows.slice(0, i), { ...rows[i], text: head }, like(rows[i], key, tail), ...rows.slice(i + 1)]);
       } else insertAfter(i);
     } else if (e.key === "Backspace" && el.value === "" && rows.length > 1) {
       e.preventDefault();
@@ -167,7 +175,7 @@ export function ChecklistItemsEditor({
     const rest = lines.slice(1);
     rest[rest.length - 1] = (rest[rest.length - 1] + after).trim();
     const room = MAX_ITEMS - rows.length;
-    const added = rest.slice(0, Math.max(room, 0)).map((text) => rowLike(rows[i], newKey(), text));
+    const added = rest.slice(0, Math.max(room, 0)).map((text) => like(rows[i], newKey(), text));
     if (added.length) focusNext.current = { key: added[added.length - 1].key, at: "end" };
     onChange([...rows.slice(0, i), { ...rows[i], text: first }, ...added, ...rows.slice(i + 1)]);
   };
@@ -176,7 +184,7 @@ export function ChecklistItemsEditor({
     if (full) return;
     const key = newKey();
     focusNext.current = { key, at: "end" };
-    onChange([...rows, rowLike(rows[rows.length - 1], key)]);
+    onChange([...rows, like(rows[rows.length - 1], key)]);
   };
 
   return (
@@ -244,7 +252,7 @@ export function ChecklistItemsEditor({
   );
 }
 
-function ItemRuleFields({ row, no, units, onChange }: { row: ItemRow; no: number; units: SelectOption[]; onChange: (p: Partial<ItemRow>) => void }) {
+function ItemRuleFields({ row, no, units, onChange }: { row: ItemRow; no: number; units: UnitOption[]; onChange: (p: Partial<ItemRow>) => void }) {
   const setOption = (j: number, p: Partial<ItemOption>) => onChange({ options: row.options.map((o, k) => (k === j ? { ...o, ...p } : o)) });
   return (
     <div className="mt-1.5 space-y-2 sm:pl-8">
@@ -267,7 +275,7 @@ function ItemRuleFields({ row, no, units, onChange }: { row: ItemRow; no: number
             <span className="text-xs text-muted-foreground">sampai</span>
             <Input value={row.max} inputMode="decimal" maxLength={16} placeholder="Maksimal" aria-label={`Jumlah maksimal butir ${no}`} onChange={(e) => onChange({ max: e.target.value })} className="h-8 w-24 text-base md:text-sm" />
             <div className="w-36">
-              <SearchableSelect id={`unit-${row.key}`} value={row.unit} onValueChange={(v) => onChange({ unit: v })} options={units} placeholder="Satuan" emptyText="Satuan tidak ditemukan." clearable={false} />
+              <SearchableSelect id={`unit-${row.key}`} value={row.unit} onValueChange={(v) => onChange({ unit: v })} options={units.filter((u) => !u.inactive || u.value === row.unit)} placeholder="Satuan" emptyText="Satuan tidak ditemukan." clearable={false} />
             </div>
           </>
         )}

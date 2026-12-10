@@ -38,8 +38,13 @@ function ActiveBadge({ active }: { active: boolean }) {
 
 type OptionHolder = { options?: { value: string; label: string }[]; optionsFrom?: MasterOptionSource };
 
-function optionsOf(f: OptionHolder, o: MasterOptions) {
+function optionsOf(f: OptionHolder, o: MasterOptions): { value: string; label: string; inactive?: boolean }[] {
   return f.options ?? (f.optionsFrom ? o[f.optionsFrom] : []);
+}
+
+/** Pilihan form: tanpa data nonaktif, kecuali nilai yang sudah tersimpan di baris yang diubah (supaya tidak hilang saat disimpan). */
+function formOptionsOf(f: OptionHolder, o: MasterOptions, saved?: MasterValue) {
+  return optionsOf(f, o).filter((x) => !x.inactive || x.value === saved);
 }
 
 /** Teks polos satu sel (untuk pencarian). */
@@ -189,7 +194,7 @@ function MasterDialog({ kind, row, options, onClose }: { kind: MasterKind; row: 
   const [pending, startTransition] = useTransition();
   const [values, setValues] = useState<Record<string, MasterValue>>(() => {
     const init: Record<string, MasterValue> = {};
-    for (const f of cfg.fields) init[f.name] = row?.values[f.name] ?? (f.name === "sort_order" ? 0 : (optionsOf(f, options).length === 1 ? optionsOf(f, options)[0].value : ""));
+    for (const f of cfg.fields) init[f.name] = row?.values[f.name] ?? (f.name === "sort_order" ? 0 : (formOptionsOf(f, options).length === 1 ? formOptionsOf(f, options)[0].value : ""));
     return init;
   });
   const [active, setActive] = useState(row?.isActive ?? true);
@@ -219,7 +224,7 @@ function MasterDialog({ kind, row, options, onClose }: { kind: MasterKind; row: 
             <DialogDescription>{row ? row.name : cfg.description}</DialogDescription>
           </DialogHeader>
           {cfg.fields.map((f) => (
-            <FieldInput key={f.name} field={f} value={values[f.name] ?? ""} onChange={(v) => set(f.name, v)} options={optionsOf(f, options)} disabled={pending || (!!row && !!f.createOnly)} error={errors[f.name]?.[0]} />
+            <FieldInput key={f.name} field={f} value={values[f.name] ?? ""} onChange={(v) => set(f.name, v)} options={formOptionsOf(f, options, row?.values[f.name])} disabled={pending || (!!row && !!f.createOnly)} error={errors[f.name]?.[0]} />
           ))}
           {row && (
             <Label className="flex items-center justify-between gap-3 rounded-lg border p-3 font-normal">

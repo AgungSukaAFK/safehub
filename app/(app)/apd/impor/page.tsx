@@ -78,7 +78,7 @@ export default async function ApdImportPage({ searchParams }: PageProps<"/apd/im
     );
   }
   const [names, { count }, unlinked, warehouses] = await Promise.all([
-    getLocationNames(supabase),
+    getLocationNames(supabase, true),
     supabase.from("apd_stock_moves").select("id", { count: "exact", head: true }).eq("source", "import"),
     listUnlinked(supabase),
     listWarehouses(supabase),

@@ -4,7 +4,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Loader2, Save } from "lucide-react";
-import { ChecklistItemsEditor, itemProblem, toItemInput, toItemRow } from "./items-editor";
+import { ChecklistItemsEditor, itemProblem, toItemInput, toItemRow, type UnitOption } from "./items-editor";
 import { Field } from "@/components/form-bits";
 import { MasterInlineLink } from "@/components/master-shortcut";
 import { useApp } from "@/components/providers/app-context";
@@ -35,7 +35,7 @@ export function TemplateForm({
   /** jenis objek inspeksi (Master Data → Jenis Objek) */
   objectKinds: SelectOption[];
   /** satuan butir berjumlah (Master Data → Satuan) */
-  units: SelectOption[];
+  units: UnitOption[];
 }) {
   const router = useRouter();
   const online = useOnline();

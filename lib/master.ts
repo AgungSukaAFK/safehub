@@ -10,25 +10,31 @@ import type { ServerClient } from "@/lib/supabase/server";
 export type MasterValue = string | number | boolean | null;
 /** `expiry` = status masa berlaku (dihitung server) untuk kolom `expires_on`. */
 export type MasterRow = { id: string; name: string; isActive: boolean; values: Record<string, MasterValue>; expiry?: Expiry };
-type Opt = { value: string; label: string };
+/** `inactive`: label tetap dipakai tabel & riwayat, tetapi tidak ditawarkan di form (kecuali nilai yang sedang dipakai baris itu). */
+type Opt = { value: string; label: string; inactive?: boolean };
 export type MasterOptions = { sites: Opt[]; companies: Opt[]; areas: Opt[]; objectKinds: Opt[] };
 
 export async function getMasterOptions(supabase: ServerClient): Promise<MasterOptions> {
   const [sites, companies, areas, kinds] = await Promise.all([
-    supabase.schema("public").from("locations").select("id, name").order("name"),
+    supabase.schema("public").from("locations").select("id, name, is_active").order("name"),
     getCompanies(),
     supabase.from("areas").select("id, name, location_id, is_active").order("sort_order").order("name"),
     supabase.from("master_items").select("code, name, is_active").eq("kind", "inspection_object_kind").order("sort_order").order("name"),
   ]);
-  const siteName = new Map((sites.data ?? []).map((s) => [s.id, s.name]));
+  const mark = (label: string, active: boolean) => (active ? label : `${label} (nonaktif)`);
+  const siteOf = new Map((sites.data ?? []).map((s) => [s.id, s]));
   return {
-    sites: (sites.data ?? []).map((s) => ({ value: s.id, label: s.name })),
+    sites: (sites.data ?? []).map((s) => ({ value: s.id, label: mark(s.name, s.is_active), inactive: !s.is_active })),
     companies: companies.filter((c) => !c.isGroup).map((c) => ({ value: c.code, label: c.shortName })),
     // label "Site · Area" (satu pilihan memuat site); nonaktif diberi tanda supaya data lama tetap terbaca
     areas: (areas.data ?? [])
-      .map((a) => ({ value: a.id, label: `${siteName.get(a.location_id) ?? "?"} · ${a.name}${a.is_active ? "" : " (nonaktif)"}` }))
+      .map((a) => {
+        const site = siteOf.get(a.location_id);
+        const active = a.is_active && !!site?.is_active;
+        return { value: a.id, label: mark(`${site?.name ?? "?"} · ${a.name}`, active), inactive: !active };
+      })
       .sort((a, b) => a.label.localeCompare(b.label, "id")),
-    objectKinds: (kinds.data ?? []).map((k) => ({ value: k.code, label: `${k.name}${k.is_active ? "" : " (nonaktif)"}` })),
+    objectKinds: (kinds.data ?? []).map((k) => ({ value: k.code, label: mark(k.name, k.is_active), inactive: !k.is_active })),
   };
 }
 

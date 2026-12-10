@@ -251,9 +251,11 @@ export function itemChips(p: ItemParams, typeNames: Map<string, string>): Filter
   return chips;
 }
 
-/** Semua lokasi (nama gudang / site tujuan; bisa di luar scope pemilih site). */
-export async function getLocationNames(supabase: ServerClient): Promise<Map<string, string>> {
-  const { data } = await supabase.schema("public").from("locations").select("id, name");
+/** Semua lokasi (nama gudang / site tujuan; bisa di luar scope pemilih site). `activeOnly` = untuk isi dropdown. */
+export async function getLocationNames(supabase: ServerClient, activeOnly = false): Promise<Map<string, string>> {
+  let q = supabase.schema("public").from("locations").select("id, name");
+  if (activeOnly) q = q.eq("is_active", true);
+  const { data } = await q;
   return new Map((data ?? []).map((l) => [l.id, l.name]));
 }
 

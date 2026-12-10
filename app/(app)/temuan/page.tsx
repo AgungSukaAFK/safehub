@@ -21,7 +21,7 @@ export const metadata: Metadata = { title: "Temuan & PICA" };
 export default async function TemuanPage({ searchParams }: PageProps<"/temuan">) {
   const access = await requireAccess("viewer");
   const sp = await searchParams;
-  const { siteId, label: siteLabel } = await parseSiteParam(sp, access);
+  const { siteId, label: siteLabel, sites } = await parseSiteParam(sp, access);
   const f = parseTemuanParams(sp, siteId);
   const supabase = await createClient();
   const [areas, masters, people] = await Promise.all([getAreas(supabase), getK3Masters(supabase), getK3People(supabase)]);
@@ -31,9 +31,9 @@ export default async function TemuanPage({ searchParams }: PageProps<"/temuan">)
     countTemuanViews(supabase, f, access.userId),
     getTemuanStats(supabase, siteId),
   ]);
-  const areaOptions = areas.filter((a) => !siteId || a.siteId === siteId).map((a) => ({ value: a.value, label: a.label }));
-  const categoryOptions = masters.findingCategories.map((c) => ({ value: c.value, label: c.label }));
-  const riskOptions = masters.riskLevels.map((c) => ({ value: c.value, label: c.label }));
+  const areaOptions = areas.filter((a) => !siteId || a.siteId === siteId).map((a) => ({ value: a.value, label: a.label, inactive: !a.isActive || !sites.some((s) => s.id === a.siteId) }));
+  const categoryOptions = masters.findingCategories.map((c) => ({ value: c.value, label: c.label, inactive: !c.isActive }));
+  const riskOptions = masters.riskLevels.map((c) => ({ value: c.value, label: c.label, inactive: !c.isActive }));
   const peopleOptions = people.map((p) => ({ value: p.value, label: p.label }));
   const chips = temuanChips(f, { categories: categoryOptions, risks: riskOptions, areas: areaOptions, people: peopleOptions });
   const canCreate = !access.functions.includes("auditor") && hasAnyFunction(access, ["hse", "pengawas", "pjo"]);

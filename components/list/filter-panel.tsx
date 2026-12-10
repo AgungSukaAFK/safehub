@@ -20,7 +20,8 @@ import { useStoredState } from "@/lib/storage";
 import { cn } from "@/lib/utils";
 
 export type FilterChip = { key: string; label: string; value: string; params: string[] };
-export type FilterOption = { value: string; label: string };
+/** `inactive` = data master nonaktif: tidak ditawarkan di dropdown, tetapi labelnya tetap terbaca bila sudah terpilih lewat URL lama. */
+export type FilterOption = { value: string; label: string; inactive?: boolean };
 
 export function FilterPanel({ chips, children, className }: { chips: FilterChip[]; children: ReactNode; className?: string }) {
   const [open, setOpen] = useStoredState("filter-open", false);
@@ -116,7 +117,7 @@ export function FilterSelect({ param, label, options, allLabel = "Semua" }: { pa
           <SelectValue />
         </SelectTrigger>
         <SelectContent>
-          {items.map((o) => (
+          {[{ value: "__all", label: allLabel }, ...options.filter((o) => !o.inactive)].map((o) => (
             <SelectItem key={o.value} value={o.value}>
               {o.label}
             </SelectItem>
@@ -149,7 +150,7 @@ export function FilterMultiSelect({ param, label, options }: { param: string; la
           }
         />
         <PopoverContent align="start" className="w-56 gap-1 p-1">
-          {options.map((o) => {
+          {options.filter((o) => !o.inactive).map((o) => {
             const on = selected.includes(o.value);
             return (
               <label key={o.value} className="flex cursor-pointer items-center gap-2 rounded-md px-2 py-1.5 text-sm hover:bg-accent">

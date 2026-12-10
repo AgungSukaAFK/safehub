@@ -237,7 +237,7 @@ function ItemsTab({ sp, items, types, typeOptions, canManage }: { sp: SearchPara
         chips={chips}
         filters={
           <FilterFields>
-            <FilterMultiSelect param="jenis" label="Jenis APD" options={types.map((t) => ({ value: t.id, label: t.name }))} />
+            <FilterMultiSelect param="jenis" label="Jenis APD" options={types.map((t) => ({ value: t.id, label: t.name, inactive: !t.isActive }))} />
             <FilterMultiSelect param="aktif" label="Status" options={opts(ACTIVE_FILTERS, ACTIVE_LABELS)} />
           </FilterFields>
         }
@@ -418,9 +418,9 @@ async function StockTab({ supabase, sp, warehouses, types }: { supabase: Supa; s
         chips={chips}
         filters={
           <FilterFields>
-            <FilterSelect param="gudang" label="Gudang" allLabel="Semua gudang" options={warehouses.map((w) => ({ value: w.id, label: w.isActive ? w.name : `${w.name} (nonaktif)` }))} />
+            <FilterSelect param="gudang" label="Gudang" allLabel="Semua gudang" options={warehouses.map((w) => ({ value: w.id, label: w.name, inactive: !w.isActive }))} />
             <FilterSelect param="status" label="Status stok" options={opts(STOCK_FILTERS.filter((x) => x !== "semua"), STOCK_FILTER_LABELS)} />
-            <FilterMultiSelect param="jenis" label="Jenis APD" options={types.map((t) => ({ value: t.id, label: t.name }))} />
+            <FilterMultiSelect param="jenis" label="Jenis APD" options={types.map((t) => ({ value: t.id, label: t.name, inactive: !t.isActive }))} />
           </FilterFields>
         }
         page={page}
@@ -465,8 +465,8 @@ async function MovesTab({
           <>
             <FilterFields>
               <FilterMultiSelect param="jenis" label="Jenis" options={opts(MOVE_KINDS, MOVE_KIND)} />
-              <FilterSelect param="barang" label="Barang" allLabel="Semua barang" options={items.map((i) => ({ value: i.id, label: itemNames.get(i.id)! }))} />
-              <FilterSelect param="gudang" label="Gudang" allLabel="Semua gudang" options={warehouses.map((w) => ({ value: w.id, label: w.isActive ? w.name : `${w.name} (nonaktif)` }))} />
+              <FilterSelect param="barang" label="Barang" allLabel="Semua barang" options={items.map((i) => ({ value: i.id, label: itemNames.get(i.id)!, inactive: !i.isActive }))} />
+              <FilterSelect param="gudang" label="Gudang" allLabel="Semua gudang" options={warehouses.map((w) => ({ value: w.id, label: w.name, inactive: !w.isActive }))} />
               <FilterMultiSelect param="sumber" label="Sumber" options={opts(SOURCES, SOURCE_LABELS)} />
               <FilterSelect param="batal" label="Status" options={opts(VOID_FILTERS, VOID_LABELS)} />
             </FilterFields>
@@ -510,7 +510,7 @@ async function HoldingsTab({ supabase, sp, site, types, siteNames }: { supabase:
   const today = todayWib();
   const typeNames = new Map(types.map((t) => [t.code, t.name]));
   const jobOptions = [...new Set(raw.map((h) => h.jobTitle).filter(Boolean))].sort((a, b) => a.localeCompare(b, "id")).map((j) => ({ value: j, label: j }));
-  const typeOptions = types.filter((t) => raw.some((h) => h.typeCode === t.code)).map((t) => ({ value: t.code, label: t.name }));
+  const typeOptions = types.filter((t) => raw.some((h) => h.typeCode === t.code)).map((t) => ({ value: t.code, label: t.name, inactive: !t.isActive }));
   const { people, groups, all } = holdingMatrix(raw, types, siteNames, p);
   const { rows: shown, total, page, size } = pageOf(people, p.page, p.size);
   const count = (s: string) => all.filter((h) => h.state === s).length;

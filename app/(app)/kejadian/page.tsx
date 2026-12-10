@@ -19,14 +19,14 @@ export const metadata: Metadata = { title: "Kejadian & Investigasi" };
 export default async function KejadianPage({ searchParams }: PageProps<"/kejadian">) {
   const access = await requireAccess("viewer");
   const sp = await searchParams;
-  const { siteId, label: siteLabel } = await parseSiteParam(sp, access);
+  const { siteId, label: siteLabel, sites } = await parseSiteParam(sp, access);
   const f = parseKejadianParams(sp, siteId);
   const supabase = await createClient();
   const [areas, masters, people] = await Promise.all([getAreas(supabase), getK3Masters(supabase), getK3People(supabase)]);
   const [{ rows, total }, counts] = await Promise.all([listKejadian(supabase, f, areas), countKejadianViews(supabase, f)]);
 
-  const areaOptions = areas.filter((a) => !siteId || a.siteId === siteId).map((a) => ({ value: a.value, label: a.label }));
-  const categoryOptions = masters.incidentCategories.map((c) => ({ value: c.value, label: c.label }));
+  const areaOptions = areas.filter((a) => !siteId || a.siteId === siteId).map((a) => ({ value: a.value, label: a.label, inactive: !a.isActive || !sites.some((s) => s.id === a.siteId) }));
+  const categoryOptions = masters.incidentCategories.map((c) => ({ value: c.value, label: c.label, inactive: !c.isActive }));
   const peopleOptions = people.map((p) => ({ value: p.value, label: p.label }));
   const chips = kejadianChips(f, { categories: categoryOptions, areas: areaOptions, people: peopleOptions });
   const canReport = !access.functions.includes("auditor");

@@ -35,6 +35,9 @@ export default async function InspeksiDetailPage({ params }: PageProps<"/inspeks
     canFill: writer && isInspector && doc.status === "in_progress",
     canVerify: writer && isHse && !isInspector && doc.status === "submitted",
     canCancel: writer && (isHse || doc.creator?.id === access.userId) && (doc.status === "scheduled" || doc.status === "in_progress"),
+    // hapus permanen (38): admin, HSE/HSE Senior, atau pembuat jadwal; semua status
+    canDelete:
+      access.role === "admin" || access.platformAdmin || (writer && (isHse || access.functions.includes("hse_senior") || doc.creator?.id === access.userId)),
     // temuan dari inspeksi dibuat oleh pemeriksa: wajib salah satu fungsi ini (RPC inspection_submit)
     canCreateFindings: writer && (isHse || access.functions.includes("pengawas") || access.functions.includes("pjo")),
   };

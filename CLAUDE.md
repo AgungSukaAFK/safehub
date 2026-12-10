@@ -281,6 +281,13 @@ Spesifikasi & keputusan sendiri T1-T9: [docs/spec/fase-2-inspeksi-dashboard.md](
   logo perusahaan (URL luar → data URL di server, `getStickerData`), Safe Hub, kode, jenis, lokasi detail, site·area, spesifikasi, kedaluwarsa. Per unit:
   `StickerButton` (pratinjau) di halaman unit; banyak: `StickerBulkButton` (ZIP) di Master Data → Objek Inspeksi.
   Produksi: serah-terima `db/out/supabase/objek-riwayat-20261208/`, terpasang di lourdes-db `e751996` (2026-12-08, sudah di origin).
+- **Hapus inspeksi & observasi** (`db/app/38_hapus_inspeksi_observasi.sql`, uji `db/tests/26_hapus_inspeksi_observasi.sql`, keputusan user 2026-12-09): RPC
+  `inspection_delete` / `observation_delete` (hapus PERMANEN, alasan >= 10, semua status). Hak = `k3_can_delete_record(created_by)`: admin, HSE/HSE Senior
+  (bukan auditor), atau pembuat (pembuat jadwal / pelapor). Temuan turunan (`inspection_answers.finding_id` / `observations.finding_id`; BUKAN temuan manual
+  bersumber teks) + PICA-nya IKUT TERHAPUS lewat `k3_delete_findings` (log `delete` + catatan "Ikut terhapus bersama ..."), notifikasi & `reminder_sent`
+  dibersihkan. File lampiran: RPC mengembalikan `files`, Server Action menghapusnya lewat Storage API sesi user (`removeAttachments`, lib/k3-actions.ts);
+  policy read+delete lampiran mengizinkan file YATIM bagi admin / penghapus record (`k3_attachment_orphan`, cek baris log `delete`). UI: `DeleteRecordButton`
+  (`components/detail/`) di header detail inspeksi & observasi. `types/database.ts` untuk 38 diedit manual.
 - **Pintasan Master Data** (admin saja): `MasterShortcut kinds={[...]}` (`components/master-shortcut.tsx`) di PageHeader halaman yang isiannya dari
   Master Data (Inspeksi, Template, Kejadian, Temuan, Observasi, APD); `MasterInlineLink` di dalam form/kosong-state. Tautan membawa `dari=<path>` →
   `/master` menampilkan "Kembali (ke <menu>)" dan mempertahankan `dari` di tab jenis. Halaman baru yang memakai master: tambahkan pintasannya.

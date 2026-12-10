@@ -7,6 +7,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Ban, CalendarClock, Check, ExternalLink, MapPin, Play, User, X } from "lucide-react";
 import { ConfirmDialog } from "@/components/confirm-dialog";
+import { DeleteRecordButton } from "@/components/detail/delete-record-button";
 import { ActivityLogDialog } from "@/components/detail/activity-log-dialog";
 import { StatusBadge } from "@/components/detail/status-badge";
 import type { SelectOption } from "@/components/form/searchable-select";
@@ -25,7 +26,7 @@ import { FINDING_STATUS } from "@/lib/temuan-rules";
 import { createClient } from "@/lib/supabase/client";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
-import { cancelInspectionAction, startInspectionAction, verifyInspectionAction } from "../actions";
+import { cancelInspectionAction, deleteInspectionAction, startInspectionAction, verifyInspectionAction } from "../actions";
 import { typeChipClass } from "../inspeksi-calendar";
 import { ChecklistEditor } from "./checklist-editor";
 
@@ -36,6 +37,7 @@ export type InspectionPerms = {
   canFill: boolean;
   canVerify: boolean;
   canCancel: boolean;
+  canDelete: boolean;
   canCreateFindings: boolean;
 };
 
@@ -120,6 +122,16 @@ export function InspeksiDetailView({
                   <Textarea id="cancel-reason" rows={3} maxLength={1000} value={note} onChange={(e) => setNote(e.target.value)} className="text-base md:text-sm" />
                 </div>
               </ConfirmDialog>
+            )}
+            {perms.canDelete && (
+              <DeleteRecordButton
+                id={doc.id}
+                code={doc.code}
+                noun="inspeksi"
+                findingCodes={[...new Set(doc.answers.flatMap((a) => (a.finding ? [a.finding.code] : [])))]}
+                action={deleteInspectionAction}
+                redirectTo="/inspeksi"
+              />
             )}
           </>
         }

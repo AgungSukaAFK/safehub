@@ -5,7 +5,7 @@ import { revalidatePath } from "next/cache";
 import { fail, invalid, NOT_ALLOWED, ok, type FormState } from "@/lib/action-state";
 import { actionAccess } from "@/lib/auth";
 import { answersSchema, scheduleSchema, submitFindingsSchema, templateSchema } from "@/lib/inspeksi-rules";
-import { k3DbError } from "@/lib/k3-actions";
+import { deletedMessage, k3DbError, removeAttachments } from "@/lib/k3-actions";
 import { notificationIds, sendPushForNotifications } from "@/lib/push";
 import { createClient } from "@/lib/supabase/server";
 import { isUuid } from "@/lib/utils";
@@ -108,4 +108,19 @@ export async function saveTemplateAction(id: string | null, values: unknown): Pr
   if (error) return k3DbError(error);
   revalidatePath("/inspeksi/template");
   return ok(id ? "Template diperbarui." : "Template dibuat.", { id: (data as { id: string }).id });
+}
+
+/** Hapus permanen (admin, HSE/HSE Senior, pembuat jadwal; dicek RPC). Temuan turunan + PICA ikut terhapus (38). */
+export async function deleteInspectionAction(id: string, reason: string): Promise<FormState> {
+  if (!isUuid(id) || !(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const trimmed = reason.trim().slice(0, 1000);
+  if (trimmed.length < 10) return fail("Alasan hapus minimal 10 karakter.", { reason: ["Minimal 10 karakter"] });
+  const supabase = await createClient();
+  const { data, error } = await supabase.rpc("inspection_delete", { p_id: id, p_reason: trimmed });
+  if (error) return k3DbError(error);
+  const r = data as { code: string; finding_codes: string[]; action_count: number; files: string[] };
+  const failed = await removeAttachments(supabase, r.files);
+  refresh();
+  revalidatePath("/temuan");
+  return ok(deletedMessage(`Inspeksi ${r.code}`, r.finding_codes, r.action_count, failed));
 }

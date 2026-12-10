@@ -3088,6 +3088,9 @@ isOneToOne: false
 "inspection_cancel":
 { Args: { "p_id": string,"p_reason": string }; Returns: Json
                            },
+"inspection_delete":
+{ Args: { "p_id": string,"p_reason": string }; Returns: Json
+                           },
 "inspection_object_event_delete":
 { Args: { "p_id": string,"p_reason": string }; Returns: Json
                            },
@@ -3126,8 +3129,17 @@ isOneToOne: false
 "k3_action_visible":
 { Args: { "p_id": string }; Returns: boolean
                            },
+"k3_attachment_orphan":
+{ Args: { "p_folder": string,"p_id": string }; Returns: boolean
+                           },
 "k3_badges":
 { Args: Record<PropertyKey, never>; Returns: Json
+                           },
+"k3_can_delete_record":
+{ Args: { "p_created_by": string }; Returns: boolean
+                           },
+"k3_delete_findings":
+{ Args: { "p_ids": (string)[],"p_note": string }; Returns: Json
                            },
 "k3_finding_insert":
 { Args: { "p_area": string,"p_category": string,"p_company": string,"p_creator": string,"p_description": string,"p_detail": string,"p_due": string,"p_found_at": string,"p_location": string,"p_pic": string,"p_risk": string,"p_source_kind": string,"p_source_ref": string,"p_title": string }; Returns: {
@@ -3252,6 +3264,9 @@ isOneToOne: false
                            },
 "notify":
 { Args: { "p_body"?: string,"p_category"?: string,"p_entity"?: string,"p_href"?: string,"p_record_id"?: string,"p_title": string,"p_type": string,"p_user_ids": (string)[] }; Returns: string[]
+                           },
+"observation_delete":
+{ Args: { "p_id": string,"p_reason": string }; Returns: Json
                            },
 "observation_submit":
 { Args: { "p": Json }; Returns: Json

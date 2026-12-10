@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { CalendarClock, MapPin, User } from "lucide-react";
+import { DeleteRecordButton } from "@/components/detail/delete-record-button";
 import { StatusBadge } from "@/components/detail/status-badge";
 import { Content } from "@/components/list/content";
 import { PageHeader } from "@/components/page-header";
@@ -13,6 +14,7 @@ import { OBS_KIND_LABEL } from "@/lib/inspeksi-rules";
 import { createClient } from "@/lib/supabase/server";
 import { FINDING_STATUS } from "@/lib/temuan-rules";
 import { isUuid } from "@/lib/utils";
+import { deleteObservationAction } from "../actions";
 import { ObservasiFiles } from "./observasi-files";
 
 export async function generateMetadata({ params }: PageProps<"/observasi/[id]">): Promise<Metadata> {
@@ -23,12 +25,18 @@ export async function generateMetadata({ params }: PageProps<"/observasi/[id]">)
 }
 
 export default async function ObservasiDetailPage({ params }: PageProps<"/observasi/[id]">) {
-  await requireAccess("viewer");
+  const access = await requireAccess("viewer");
   const { id } = await params;
   if (!isUuid(id)) notFound();
   const supabase = await createClient();
   const doc = await getObservationDetail(supabase, id, await getAreas(supabase));
   if (!doc) notFound();
+  // hapus permanen (38, cermin observation_delete): admin, HSE/HSE Senior, atau pelapor
+  const writer = !access.functions.includes("auditor");
+  const canDelete =
+    access.role === "admin" ||
+    access.platformAdmin ||
+    (writer && (access.functions.includes("hse") || access.functions.includes("hse_senior") || doc.reporter?.id === access.userId));
   return (
     <div className="col-span-12 grid grid-cols-12 gap-4 md:gap-6 [&>*]:min-w-0">
       <PageHeader
@@ -39,6 +47,18 @@ export default async function ObservasiDetailPage({ params }: PageProps<"/observ
           </span>
         }
         description={`${doc.siteName} · ${doc.areaName}`}
+        actions={
+          canDelete ? (
+            <DeleteRecordButton
+              id={doc.id}
+              code={doc.code}
+              noun="observasi"
+              findingCodes={doc.finding ? [doc.finding.code] : []}
+              action={deleteObservationAction}
+              redirectTo="/observasi"
+            />
+          ) : undefined
+        }
       />
       <div className="col-span-12 flex flex-col gap-4 lg:col-span-8">
         <Content title="Uraian" size="lg">

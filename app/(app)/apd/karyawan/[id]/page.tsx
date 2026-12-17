@@ -13,6 +13,7 @@ import { requireAccess } from "@/lib/auth";
 import { formatDate } from "@/lib/format";
 import { createClient } from "@/lib/supabase/server";
 import { cn, isUuid } from "@/lib/utils";
+import { MoveHistoryButton, MoveTrace } from "../../move-history";
 import { DeleteHistoryButton, HistorySheet, SizesSheet } from "./controls";
 
 export async function generateMetadata({ params }: PageProps<"/apd/karyawan/[id]">): Promise<Metadata> {
@@ -169,6 +170,7 @@ export default async function EmployeeApdPage({ params }: PageProps<"/apd/karyaw
                   {[m.refNo, m.warehouse].filter(Boolean).join(" · ")}
                   {m.requestId && <> · <Link href={`/apd/pengajuan/${m.requestId}`} className="underline underline-offset-2">{m.requestCode}</Link></>}
                 </small>
+                <span className="flex w-full items-center justify-between gap-2 text-xs"><span><MoveTrace move={m} /></span><MoveHistoryButton move={m} /></span>
               </li>
             ))}
           </ul>

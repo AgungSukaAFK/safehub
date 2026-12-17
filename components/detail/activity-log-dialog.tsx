@@ -112,12 +112,14 @@ export function ActivityLogDialog({
   recordId,
   fieldLabels,
   trigger,
+  emptyText = "Belum ada riwayat aktivitas.",
 }: {
   /** nama tabel dokumen (punya <entity>_logs, terdaftar di LOG_ENTITIES) */
   entity: string;
   recordId: string;
   fieldLabels: Record<string, FieldLabel>;
   trigger?: ReactElement;
+  emptyText?: string;
 }) {
   const [state, setState] = useState<{ loading: boolean; error?: string; entries: LogEntry[]; people: Record<string, string> }>({
     loading: false,
@@ -157,7 +159,7 @@ export function ActivityLogDialog({
           ) : state.error ? (
             <p className="py-8 text-center text-sm text-destructive">{state.error}</p>
           ) : state.entries.length === 0 ? (
-            <p className="py-8 text-center text-sm text-muted-foreground">Belum ada riwayat aktivitas.</p>
+            <p className="py-8 text-center text-sm text-muted-foreground">{emptyText}</p>
           ) : (
             <ol className="pb-2">
               {state.entries.map((e, i) => {

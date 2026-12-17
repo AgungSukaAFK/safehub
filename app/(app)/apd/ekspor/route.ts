@@ -23,7 +23,7 @@ export async function GET(request: Request) {
   const supabase = await createClient();
   let out;
   try {
-    out = await buildApdExport(supabase, tab, mode === "semua" ? {} : sp, { site: siteId, siteLabel: label, siteNames: Object.fromEntries(sites.map((s) => [s.id, s.name])) });
+    out = await buildApdExport(supabase, tab, mode === "semua" ? {} : sp, { site: siteId, siteLabel: label, siteNames: Object.fromEntries(sites.map((s) => [s.id, s.name])), locationIds: access.locationIds });
   } catch (e) {
     if (e instanceof TooManyApdRowsError) return new Response(e.message, { status: 413 });
     console.error("[ekspor apd]", e);

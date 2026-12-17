@@ -484,6 +484,14 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
   `apd_item_save`: jenis barang yang sudah dipakai transaksi/pengajuan tidak bisa diganti. APD per karyawan = `/apd/karyawan/[id]` (tautan dari matriks
   & Ringkasan): ukuran (`apd_sizes_save`), riwayat awal tambah/ubah/hapus (`apd_issue_history_save/delete`, log `apd_issue_history_logs` hanya untuk
   perubahan lewat RPC, entitas Audit Trail `apd_issue_history`), daftar OUT/retur. Serah-terima `db/out/supabase/apd-edit-20261207/`, terpasang di lourdes-db `9a6b464` (2026-12-07). `apd_issue_history_logs` belum punya `comment on table` (tambahkan di migration berikutnya).
+- **Sesuaikan stok & riwayat transaksi (2026-12-17, tanpa perubahan DB)**: tombol Sesuaikan di tab Stok & Kartu Stok (`stock-adjust-sheet.tsx`): user mengisi
+  stok FISIK, `adjustStockAction` membaca ulang stok sistem (ditolak bila berubah sejak form tampil) lalu mencatat selisih lewat `apd_move_save` (`adjust`; belum
+  ada transaksi di gudang itu = `opening`). Tanggal selalu hari ini (pembandingnya stok saat ini). **Kartu Stok** = `/apd/stok/[id]` (tujuan klik baris tab
+  Barang). Klik barang di tab Stok = modal `StockDetailDialog` (10 transaksi terakhir lewat `loadStockMovesAction`, tautan ke Kartu Stok); tanpa filter gudang,
+  tab Stok & ekspornya punya satu kolom per gudang (`stockWarehouses`: dalam batas site user, aktif atau nonaktif yang masih berstok). Saldo sebelum → sesudah = `runningBalances` (apd-rules, per gudang + barang, dari SEMUA transaksi berlaku), hanya lewat `pageMoves` (staf K3; gudang di
+  luar `access.locationIds` = "-" karena RLS hanya membuka sebagian transaksinya). Jejak (pencatat, waktu, jumlah koreksi, pembatal) = `MoveTrace` +
+  `MoveHistoryButton` (`move-history.tsx`), dipakai di In / Out, Kartu Stok, detail pengajuan, APD per karyawan; ekspor In / Out memuat kolom yang sama. Riwayat
+  barang & jenis APD = `LOG_ENTITIES` `apd_items`/`apd_types`.
 - **Belum**: blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), `types/database.ts` untuk 30 diedit
   manual (cocok dengan produksi; jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal). Types dari produksi
   (`lourdes-db/scripts/gen-types.sh safehub`) belum bisa dipakai: 13 error di bagian platform, mis. `public.my_apps()` produksi mengembalikan

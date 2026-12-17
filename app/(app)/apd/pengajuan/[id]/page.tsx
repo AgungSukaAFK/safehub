@@ -34,6 +34,7 @@ import { textParam } from "@/lib/search-params";
 import { createClient } from "@/lib/supabase/server";
 import { cn, isUuid } from "@/lib/utils";
 import { ObservasiFiles } from "../../../observasi/[id]/observasi-files";
+import { MoveHistoryButton, MoveTrace } from "../../move-history";
 import { MrButton, RequestMovesSheet } from "../../ops-sheets";
 import { ItemBreakdown, OtherWarehouses, warehouseLabel } from "../stock-compare";
 import { RequestAmendSheet } from "./amend-sheet";
@@ -303,6 +304,7 @@ export default async function ApdRequestDetailPage({ params, searchParams }: Pag
               <li key={m.id} className={cn("flex flex-wrap items-center justify-between gap-2 px-3 py-2", m.voidedAt && "text-muted-foreground line-through")}>
                 <span>{formatDate(m.movedOn)} · <strong className="text-xs font-semibold">{m.kind === "in" ? "Diterima (MR)" : "Dikirim"}</strong> · <span className="font-mono text-xs">{m.itemCode}</span> {m.itemName} × {m.qty}</span>
                 <small className="text-xs text-muted-foreground">{[m.refNo && `${m.kind === "in" ? "Ref" : "BAST"} ${m.refNo}`, m.pic, m.warehouse].filter(Boolean).join(" · ")}</small>
+                <span className="flex w-full items-center justify-between gap-2 text-xs"><span><MoveTrace move={m} /></span><MoveHistoryButton move={m} /></span>
               </li>
             ))}
           </ul>

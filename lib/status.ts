@@ -101,6 +101,14 @@ export const ACTION_LABELS: Record<string, string> = {
   schedule: "Dijadwalkan",
   verify: "Diverifikasi",
   correct: "Dikoreksi",
+  // Monitoring APD (stock_<jenis mutasi>)
+  stock_opening: "Stok Awal Dicatat",
+  stock_in: "Barang Masuk Dicatat",
+  stock_out: "Barang Keluar Dicatat",
+  stock_return: "Pengembalian Dicatat",
+  stock_adjust: "Stok Disesuaikan",
+  void: "Dibatalkan",
+  set_mr: "Nomor MR Diisi",
 };
 
 export const ACTION_COLORS: Record<string, StatusColor> = {
@@ -132,6 +140,13 @@ export const ACTION_COLORS: Record<string, StatusColor> = {
   effectiveness: "green",
   schedule: "blue",
   verify: "green",
+  stock_opening: "gray",
+  stock_in: "green",
+  stock_out: "blue",
+  stock_return: "violet",
+  stock_adjust: "orange",
+  void: "red",
+  set_mr: "sky",
 };
 
 export function resolveStatus(map: Record<string, StatusDef>, value: string | null | undefined): StatusDef {

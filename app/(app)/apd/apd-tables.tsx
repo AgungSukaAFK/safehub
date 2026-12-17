@@ -3,9 +3,9 @@
 // Tabel tab /apd dengan kit list (cari ke DB/loader, filter berchip, urut, halaman). Kolom di client (urutan bisa digeser),
 // data & chip disusun server (lib/apd.ts). Semua kontrol di dalam ApdListShell → <ListProvider keep={["tab"]}> supaya Reset
 // filter tidak keluar dari tab.
-import type { ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowDownToLine, History, MoreHorizontal, Pencil, Truck } from "lucide-react";
+import { ArrowDownToLine, History, MoreHorizontal, PackageCheck, Pencil, Truck } from "lucide-react";
 import { ActivityLogDialog } from "@/components/detail/activity-log-dialog";
 import { StatusBadge } from "@/components/detail/status-badge";
 import { DataTable, type Column } from "@/components/list/data-table";
@@ -19,11 +19,14 @@ import { TablePaginationFooter } from "@/components/list/table-pagination-footer
 import type { SelectOption } from "@/components/form/searchable-select";
 import { Button, buttonVariants } from "@/components/ui/button";
 import type { ApdType, ItemRow, MoveRow, OpsRequest, RequestRow, StockRow } from "@/lib/apd";
-import { APD_MOVE_FIELD_LABELS, FULFILLMENT, intervalText, MOVE_KIND, MR_STATE, mrState, REASON_LABELS, REQUEST_STATUS, SIZE_KIND_LABELS, type Reason } from "@/lib/apd-rules";
+import { APD_ITEM_FIELD_LABELS, APD_TYPE_FIELD_LABELS, FULFILLMENT, intervalText, MOVE_KIND, MR_STATE, mrState, REASON_LABELS, REQUEST_STATUS, SIZE_KIND_LABELS, type Reason } from "@/lib/apd-rules";
 import { formatDate, formatNumber } from "@/lib/format";
 import { cn } from "@/lib/utils";
 import { countApdExportAction } from "./actions";
 import { ApdItemSheet, ApdTypeSheet, MoveEditSheet, VoidMoveButton, type MoveEditOptions } from "./apd-sheets";
+import { MoveHistoryButton, MoveTrace } from "./move-history";
+import { StockAdjustSheet, type AdjustWarehouse } from "./stock-adjust-sheet";
+import { StockDetailDialog, type StockWarehouse } from "./stock-detail-dialog";
 import { MrButton, RequestMovesSheet, type OpsItem, type OpsWarehouse } from "./ops-sheets";
 
 const muted = "block text-xs text-muted-foreground";
@@ -242,19 +245,7 @@ const NumCol = (id: keyof StockRow & string, label: string, sort?: "asc" | "desc
   className: "w-24 text-right",
   cell: (r) => num(r[id] as number),
 });
-const STOCK_COLUMNS: Column<StockRow>[] = [
-  {
-    id: "kode",
-    label: "Kode",
-    sort: "asc",
-    className: "w-28",
-    cell: (r) => (
-      <Link href={`/apd?tab=mutasi&barang=${r.itemId}`} title="Lihat In / Out barang ini" className="font-mono text-xs underline underline-offset-2">
-        <Hl text={r.code} />
-      </Link>
-    ),
-  },
-  {
+const ITEM_COLUMN: Column<StockRow> = {
     id: "barang",
     label: "Barang",
     sort: "asc",
@@ -270,23 +261,13 @@ const STOCK_COLUMNS: Column<StockRow>[] = [
         </small>
       </>
     ),
-  },
+  };
+const STOCK_REST: Column<StockRow>[] = [
   NumCol("opening", "Stok awal"),
   NumCol("inQty", "Masuk"),
   NumCol("outQty", "Keluar"),
   NumCol("returnQty", "Kembali"),
   NumCol("adjustQty", "Penyesuaian"),
-  {
-    id: "stok",
-    label: "Stok",
-    sort: "asc",
-    className: "w-24 text-right",
-    cell: (r) => (
-      <span className={cn("font-semibold tabular-nums", r.stock < 0 && "text-red-700 dark:text-red-400")}>
-        {formatNumber(r.stock)} <small className="font-normal text-muted-foreground">{r.uom}</small>
-      </span>
-    ),
-  },
   {
     id: "status",
     label: "Status",
@@ -311,21 +292,106 @@ const STOCK_COLUMNS: Column<StockRow>[] = [
   },
   { id: "terakhir", label: "In / Out terakhir", sort: "desc", className: "w-32 whitespace-nowrap text-muted-foreground", cell: (r) => (r.lastMoveOn ? formatDate(r.lastMoveOn) : "-") },
 ];
+/** Kode (tombol pembuka modal) · Barang · satu kolom per gudang · Stok · rincian. `warehouses` kosong = sedang difilter satu gudang. */
+function stockColumns(onOpen: (id: string) => void, warehouses: StockWarehouse[], stock: Record<string, number>): Column<StockRow>[] {
+  return [
+    {
+      id: "kode",
+      label: "Kode",
+      sort: "asc",
+      className: "w-28",
+      cell: (r) => (
+        <button type="button" onClick={() => onOpen(r.itemId)} aria-haspopup="dialog" title="Lihat detail barang" className="cursor-pointer font-mono text-xs underline underline-offset-2">
+          <Hl text={r.code} />
+        </button>
+      ),
+    },
+    ITEM_COLUMN,
+    ...warehouses.map((w): Column<StockRow> => ({
+      id: `gudang-${w.id}`,
+      label: w.isActive ? w.name : `${w.name} (nonaktif)`,
+      className: "min-w-24 text-right",
+      cell: (r) => {
+        const n = stock[`${w.id}|${r.itemId}`];
+        if (n === undefined) return <span className="text-muted-foreground" title="Belum ada transaksi di gudang ini">-</span>;
+        return <span className={cn("tabular-nums", n < 0 && "font-semibold text-red-700 dark:text-red-400")}>{formatNumber(n)}</span>;
+      },
+    })),
+    {
+      id: "stok",
+      label: warehouses.length ? "Total stok" : "Stok",
+      sort: "asc",
+      className: "w-24 text-right",
+      cell: (r) => (
+        <span className={cn("font-semibold tabular-nums", r.stock < 0 && "text-red-700 dark:text-red-400")}>
+          {formatNumber(r.stock)} <small className="font-normal text-muted-foreground">{r.uom}</small>
+        </span>
+      ),
+    },
+    ...STOCK_REST,
+  ];
+}
 
-export function StockTable({ rows, page, size, filtered }: { rows: StockRow[]; page: number; size: number; filtered: boolean }) {
+/** Klik barang = modal detail. `adjustWarehouses` diisi = pengelola APD (tombol Sesuaikan stok). */
+export function StockTable({
+  rows,
+  page,
+  size,
+  filtered,
+  warehouse,
+  warehouses,
+  stock,
+  adjustWarehouses,
+}: {
+  rows: StockRow[];
+  page: number;
+  size: number;
+  filtered: boolean;
+  /** filter gudang aktif (null = semua gudang, kolom per gudang tampil) */
+  warehouse: string | null;
+  warehouses: StockWarehouse[];
+  stock: Record<string, number>;
+  adjustWarehouses?: AdjustWarehouse[];
+}) {
+  const [openId, setOpenId] = useState<string | null>(null);
+  const columns = useMemo(() => stockColumns(setOpenId, warehouse ? [] : warehouses, stock), [warehouse, warehouses, stock]);
   return (
-    <DataTable
-      tableKey="apd-stok"
-      columns={STOCK_COLUMNS}
-      rows={rows}
-      rowKey={(r) => r.itemId}
-      numberOffset={(page - 1) * size}
-      rowHref={(r) => `/apd?tab=mutasi&barang=${r.itemId}`}
-      rowClassName={(r) => (!r.isActive ? "opacity-60" : undefined)}
-      emptyText="Belum ada barang APD."
-      filtered={filtered}
-      className="min-w-[1180px]"
-    />
+    <>
+      <DataTable
+        tableKey="apd-stok"
+        columns={columns}
+        rows={rows}
+        rowKey={(r) => r.itemId}
+        numberOffset={(page - 1) * size}
+        onRowClick={(r) => setOpenId(r.itemId)}
+        rowClassName={(r) => (!r.isActive ? "opacity-60" : undefined)}
+        emptyText="Belum ada barang APD."
+        filtered={filtered}
+        className="min-w-[1260px]"
+        actions={
+          adjustWarehouses
+            ? (r) =>
+                r.isActive ? (
+                  <StockAdjustSheet
+                    trigger={<Button size="xs" variant="outline" aria-label={`Sesuaikan stok ${r.code}`}><PackageCheck /> Sesuaikan</Button>}
+                    item={{ id: r.itemId, code: r.code, name: r.name, uom: r.uom }}
+                    warehouses={adjustWarehouses}
+                    stock={stock}
+                    defaultWarehouse={warehouse}
+                  />
+                ) : null
+            : undefined
+        }
+      />
+      <StockDetailDialog
+        row={rows.find((r) => r.itemId === openId) ?? null}
+        onClose={() => setOpenId(null)}
+        warehouses={warehouses}
+        stock={stock}
+        warehouse={warehouse}
+        adjustWarehouses={adjustWarehouses}
+      />
+    </>
   );
 }
 
@@ -367,6 +433,20 @@ const MOVE_COLUMNS: Column<MoveRow>[] = [
     cell: (m) => `${m.kind === "out" ? "−" : m.qty > 0 ? "+" : ""}${formatNumber(Math.abs(m.qty))}`,
   },
   {
+    id: "saldo",
+    label: "Saldo gudang",
+    className: "w-32 text-right whitespace-nowrap tabular-nums",
+    cell: (m) =>
+      m.balance ? (
+        <>
+          <span className="text-muted-foreground">{formatNumber(m.balance.before)} → </span>
+          <span className={cn("font-semibold", m.balance.after < 0 && "text-red-700 dark:text-red-400")}>{formatNumber(m.balance.after)}</span>
+        </>
+      ) : (
+        "-"
+      ),
+  },
+  {
     id: "penerima",
     label: "Penerima / tujuan",
     className: "min-w-44",
@@ -404,6 +484,7 @@ const MOVE_COLUMNS: Column<MoveRow>[] = [
       </>
     ),
   },
+  { id: "dicatat", label: "Dicatat oleh", className: "min-w-44 text-xs", cell: (m) => <MoveTrace move={m} /> },
 ];
 
 export function MovesTable({
@@ -431,18 +512,13 @@ export function MovesTable({
       rowClassName={(m) => (m.voidedAt ? "text-muted-foreground [&_td]:line-through [&_td]:decoration-1" : undefined)}
       emptyText="Belum ada transaksi In / Out."
       filtered={filtered}
-      className="min-w-[1240px]"
+      className="min-w-[1540px]"
       actions={(m) => (
         <span className="flex items-center gap-1">
           {canManage && editOptions && !m.voidedAt && (
             <MoveEditSheet move={m} options={editOptions} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Ubah transaksi ${m.itemCode} ${formatDate(m.movedOn)}`}><Pencil /></Button>} />
           )}
-          <ActivityLogDialog
-            entity="apd_stock_moves"
-            recordId={m.id}
-            fieldLabels={APD_MOVE_FIELD_LABELS}
-            trigger={<Button size="icon-sm" variant="ghost" aria-label={`Riwayat transaksi ${m.itemCode} ${formatDate(m.movedOn)}`}><History /></Button>}
-          />
+          <MoveHistoryButton move={m} />
           {canManage && !m.voidedAt && <VoidMoveButton id={m.id} label={`${MOVE_KIND[m.kind as keyof typeof MOVE_KIND]?.label ?? m.kind} ${m.itemCode} ${formatDate(m.movedOn)}`} />}
         </span>
       )}
@@ -509,7 +585,12 @@ export function TypesTable({ rows, page, size, filtered, canPolicy }: { rows: Ap
       emptyText="Belum ada jenis APD."
       filtered={filtered}
       className="min-w-[900px]"
-      actions={canPolicy ? (t) => <ApdTypeSheet trigger={<Button size="icon-sm" variant="ghost" aria-label={`Ubah ${t.name}`}><Pencil /></Button>} type={t} /> : undefined}
+      actions={(t) => (
+        <span className="flex items-center gap-1">
+          {canPolicy && <ApdTypeSheet trigger={<Button size="icon-sm" variant="ghost" aria-label={`Ubah ${t.name}`}><Pencil /></Button>} type={t} />}
+          <ActivityLogDialog entity="apd_types" recordId={t.id} fieldLabels={APD_TYPE_FIELD_LABELS} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Riwayat perubahan ${t.name}`}><History /></Button>} />
+        </span>
+      )}
     />
   );
 }
@@ -544,12 +625,17 @@ export function ItemsTable({ rows, page, size, filtered, canManage, types }: { r
       rows={rows}
       rowKey={(i) => i.id}
       numberOffset={(page - 1) * size}
-      rowHref={(i) => `/apd?tab=stok&q=${encodeURIComponent(i.code)}`}
+      rowHref={(i) => `/apd/stok/${i.id}`}
       rowClassName={(i) => (!i.isActive ? "opacity-60" : undefined)}
       emptyText="Belum ada barang APD."
       filtered={filtered}
       className="min-w-[900px]"
-      actions={canManage ? (i) => <ApdItemSheet trigger={<Button size="icon-sm" variant="ghost" aria-label={`Ubah ${i.code}`}><Pencil /></Button>} item={i} types={types} /> : undefined}
+      actions={(i) => (
+        <span className="flex items-center gap-1">
+          {canManage && <ApdItemSheet trigger={<Button size="icon-sm" variant="ghost" aria-label={`Ubah ${i.code}`}><Pencil /></Button>} item={i} types={types} />}
+          <ActivityLogDialog entity="apd_items" recordId={i.id} fieldLabels={APD_ITEM_FIELD_LABELS} trigger={<Button size="icon-sm" variant="ghost" aria-label={`Riwayat perubahan ${i.code}`}><History /></Button>} />
+        </span>
+      )}
     />
   );
 }

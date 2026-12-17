@@ -38,7 +38,9 @@ import {
   parseTypeParams,
   requestChips,
   stockChips,
+  stockWarehouses,
   typeChips,
+  type LedgerScope,
   type ApdItem,
   type ApdType,
   type HoldingRow,
@@ -113,7 +115,7 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
     listWarehouses(supabase),
     listWarehouses(supabase, true),
     canManage ? listOpsRequests(supabase) : Promise.resolve([] as OpsRequest[]),
-    canManage ? getStockByWarehouse(supabase) : Promise.resolve({} as Record<string, number>),
+    canManage || tab === "stok" ? getStockByWarehouse(supabase) : Promise.resolve({} as Record<string, number>),
   ]);
   const typeOptions = types.filter((t) => t.isActive).map((t) => ({ value: t.id, label: t.name }));
   const itemOptions = items.filter((i) => i.isActive).map((i) => ({ value: i.id, label: `${i.code} · ${i.name}` }));
@@ -156,12 +158,22 @@ export default async function ApdPage({ searchParams }: PageProps<"/apd">) {
       )}
       {tab === "ringkasan" && <SummaryTab supabase={supabase} site={siteId} siteLabel={label} />}
       {tab === "pengajuan" && <RequestsTab supabase={supabase} sp={sp} site={siteId} siteLabel={label} canManage={canManage} ops={ops$} />}
-      {tab === "stok" && <StockTab supabase={supabase} sp={sp} warehouses={allWarehouses} types={types} />}
+      {tab === "stok" && (
+        <StockTab
+          supabase={supabase}
+          sp={sp}
+          warehouses={allWarehouses} types={types}
+          stock={stockBy}
+          scope={access.locationIds}
+          canManage={canManage}
+        />
+      )}
       {tab === "mutasi" && (
         <MovesTab
           supabase={supabase}
           sp={sp}
           site={siteId}
+          scope={access.locationIds}
           canManage={canManage}
           items={items}
           warehouses={allWarehouses}
@@ -404,14 +416,15 @@ async function RequestsTab({
   );
 }
 
-async function StockTab({ supabase, sp, warehouses, types }: { supabase: Supa; sp: SearchParams; warehouses: Warehouse[]; types: ApdType[] }) {
+async function StockTab({ supabase, sp, warehouses, types, stock, scope, canManage }: { supabase: Supa; sp: SearchParams; warehouses: Warehouse[]; types: ApdType[]; stock: Record<string, number>; scope: LedgerScope; canManage: boolean }) {
   const p = parseStockParams(sp, { warehouses: warehouses.map((w) => w.id), types: types.map((t) => t.id) });
   const { rows, total, page, size } = await pageStock(supabase, p);
+  const shown = stockWarehouses(warehouses, stock, scope);
   const chips = stockChips(p, { warehouses: new Map(warehouses.map((w) => [w.id, w.name])), types: new Map(types.map((t) => [t.id, t.name])) });
   return (
     <Content
       title="Stok per Barang"
-      description={`Stok = stok awal + masuk − keluar + kembali ± penyesuaian · ${p.warehouse ? warehouses.find((w) => w.id === p.warehouse)?.name : "semua gudang"}. Klik baris untuk melihat In / Out barang itu.`}
+      description={`Stok = stok awal + masuk − keluar + kembali ± penyesuaian · ${p.warehouse ? warehouses.find((w) => w.id === p.warehouse)?.name : "semua gudang"}. Klik barang untuk melihat detailnya.`}
     >
       <ApdListShell
         search={{ placeholder: "Cari kode, nama barang, merek...", fields: STOCK_SEARCH_FIELDS }}
@@ -429,7 +442,11 @@ async function StockTab({ supabase, sp, warehouses, types }: { supabase: Supa; s
         exportTab="stok"
         itemLabel="barang"
       >
-        <StockTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} />
+        <StockTable rows={rows} page={page} size={size} filtered={!!p.q || chips.length > 0} warehouse={p.warehouse}
+          warehouses={shown.map((w) => ({ id: w.id, name: w.name, isActive: w.isActive }))}
+          stock={stock}
+          adjustWarehouses={canManage ? shown.filter((w) => w.isActive).map((w) => ({ id: w.id, name: w.name })) : undefined}
+        />
       </ApdListShell>
     </Content>
   );
@@ -439,6 +456,7 @@ async function MovesTab({
   supabase,
   sp,
   site,
+  scope,
   canManage,
   items,
   warehouses,
@@ -447,17 +465,18 @@ async function MovesTab({
   supabase: Supa;
   sp: SearchParams;
   site: string | null;
+  scope: LedgerScope;
   canManage: boolean;
   items: ApdItem[];
   warehouses: Warehouse[];
   editOptions?: MoveEditOptions;
 }) {
   const p = parseMoveParams(sp);
-  const { rows, total, page, size } = await pageMoves(supabase, p, site);
+  const { rows, total, page, size } = await pageMoves(supabase, p, site, scope);
   const itemNames = new Map(items.map((i) => [i.id, `${i.code} · ${i.name}`]));
   const chips = moveChips(p, { items: itemNames, warehouses: new Map(warehouses.map((w) => [w.id, w.name])) });
   return (
-    <Content title="In / Out Stok" description="Gudang atau site tujuan sesuai pilihan site. Transaksi dibatalkan tetap tercatat (dicoret) dan tidak dihitung dalam stok.">
+    <Content title="In / Out Stok" description="Gudang atau site tujuan sesuai pilihan site. Saldo gudang = stok barang itu sebelum → sesudah transaksi. Transaksi dibatalkan tetap tercatat (dicoret) dan tidak dihitung dalam stok.">
       <ApdListShell
         search={{ placeholder: "Cari penerima, no ref, barang...", fields: MOVE_SEARCH_FIELDS }}
         chips={chips}

@@ -18,6 +18,8 @@ import {
   moveChips,
   pageItems,
   pageMoves,
+  stockWarehouses,
+  type LedgerScope,
   pageRequests,
   pageStock,
   pageTypes,
@@ -55,7 +57,7 @@ import {
   type Reason,
 } from "@/lib/apd-rules";
 import type { ExcelColumn, ExcelSheet } from "@/lib/excel";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatDateTime } from "@/lib/format";
 import type { SearchParams } from "@/lib/search-params";
 import type { SiteChoice } from "@/lib/site-types";
 import type { ServerClient } from "@/lib/supabase/server";
@@ -75,7 +77,7 @@ const COLOR_FILL: Record<string, string> = { red: RED, amber: AMBER, green: GREE
 const fillOf = (map: Record<string, { color?: string }>, key: string | null | undefined) => (key ? COLOR_FILL[map[key]?.color ?? ""] : undefined);
 const label = (map: Record<string, { label: string }>, key: string | null | undefined) => (key ? (map[key]?.label ?? key) : "");
 
-type Ctx = { supabase: ServerClient; site: SiteChoice; siteLabel: string; types: ApdType[]; items: ApdItem[]; warehouses: Warehouse[]; siteNames: Record<string, string> };
+type Ctx = { supabase: ServerClient; site: SiteChoice; siteLabel: string; types: ApdType[]; items: ApdItem[]; warehouses: Warehouse[]; siteNames: Record<string, string>; locationIds: LedgerScope };
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnySheet = ExcelSheet<any>;
 export type ApdExport = { title: string; sheets: AnySheet[]; filters: string; count: number; fileLabel: string };
@@ -170,6 +172,8 @@ const MOVE_COLUMNS: ExcelColumn<MoveRow>[] = [
   { header: "Item name", value: (r) => r.itemName },
   { header: "Qty", type: "number", value: (r) => (r.kind === "out" ? -r.qty : r.qty) },
   { header: "UOM", value: (r) => r.uom },
+  { header: "Saldo sebelum", type: "number", value: (r) => r.balance?.before ?? null },
+  { header: "Saldo sesudah", type: "number", value: (r) => r.balance?.after ?? null, fill: (r) => (r.balance && r.balance.after < 0 ? RED : null) },
   { header: "PIC", value: (r) => r.pic },
   { header: "Site tujuan", value: (r) => r.destSite },
   { header: "Karyawan / penerima", value: (r) => r.recipient },
@@ -178,6 +182,10 @@ const MOVE_COLUMNS: ExcelColumn<MoveRow>[] = [
   { header: "Sumber", value: (r) => SOURCE_LABELS[r.source as keyof typeof SOURCE_LABELS] ?? r.source },
   { header: "Status", value: (r) => (r.voidedAt ? "Dibatalkan" : "Berlaku"), fill: (r) => (r.voidedAt ? RED : null) },
   { header: "Alasan batal", value: (r) => r.voidReason },
+  { header: "Dibatalkan oleh", value: (r) => r.voidedBy },
+  { header: "Dicatat oleh", value: (r) => r.createdBy },
+  { header: "Waktu dicatat", value: (r) => formatDateTime(r.createdAt) },
+  { header: "Jumlah koreksi", type: "number", value: (r) => r.corrections },
 ];
 
 const TYPE_COLUMNS: ExcelColumn<ApdType>[] = [
@@ -276,18 +284,29 @@ async function requestsExport(c: Ctx, sp: SearchParams): Promise<{ rows: Request
 
 async function stockExport(c: Ctx, sp: SearchParams) {
   const p = parseStockParams(sp, { warehouses: c.warehouses.map((w) => w.id), types: c.types.map((t) => t.id) });
-  const { rows } = await pageStock(c.supabase, { ...p, page: 1, size: APD_EXPORT_MAX });
+  const [{ rows }, by] = await Promise.all([pageStock(c.supabase, { ...p, page: 1, size: APD_EXPORT_MAX }), getStockByWarehouse(c.supabase)]);
+  // sama dengan tab Stok: kolom per gudang hanya saat tidak difilter satu gudang
+  const perWarehouse = (p.warehouse ? [] : stockWarehouses(c.warehouses, by, c.locationIds)).map(
+    (w): ExcelColumn<StockRow> => ({
+      header: `Stok ${w.name}`,
+      type: "number",
+      value: (r) => by[`${w.id}|${r.itemId}`] ?? null,
+      fill: (r) => ((by[`${w.id}|${r.itemId}`] ?? 0) < 0 ? RED : null),
+    }),
+  );
+  const at = STOCK_COLUMNS.findIndex((x) => x.header === "Stock");
+  const columns = [...STOCK_COLUMNS.slice(0, at), ...perWarehouse, ...STOCK_COLUMNS.slice(at)];
   const chips = stockChips(p, { warehouses: new Map(c.warehouses.map((w) => [w.id, w.name])), types: new Map(c.types.map((t) => [t.id, t.name])) });
-  return { rows, chips, q: p.q, warehouse: p.warehouse ? (c.warehouses.find((w) => w.id === p.warehouse)?.name ?? "-") : "Semua gudang" };
+  return { rows, columns, chips, q: p.q, warehouse: p.warehouse ? (c.warehouses.find((w) => w.id === p.warehouse)?.name ?? "-") : "Semua gudang" };
 }
 
 async function movesExport(c: Ctx, sp: SearchParams) {
   const p = parseMoveParams(sp);
   const size = 1000; // batas baris PostgREST per permintaan
-  const first = await pageMoves(c.supabase, { ...p, page: 1, size }, c.site);
+  const first = await pageMoves(c.supabase, { ...p, page: 1, size }, c.site, c.locationIds);
   guard(first.total);
   const pages = Math.ceil(first.total / size);
-  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => pageMoves(c.supabase, { ...p, page: i + 2, size }, c.site)));
+  const rest = await Promise.all(Array.from({ length: Math.max(0, pages - 1) }, (_, i) => pageMoves(c.supabase, { ...p, page: i + 2, size }, c.site, c.locationIds)));
   const rows = [first, ...rest].flatMap((x) => x.rows);
   const chips = moveChips(p, { items: new Map(c.items.map((i) => [i.id, `${i.code} · ${i.name}`])), warehouses: new Map(c.warehouses.map((w) => [w.id, w.name])) });
   return { rows, chips, q: p.q };
@@ -328,9 +347,9 @@ async function stockByWarehouseSheet(c: Ctx): Promise<AnySheet> {
   return { name: "Stok per Gudang", columns: cols, rows: c.items.filter((i) => i.isActive), freezeColumns: 2 };
 }
 
-async function loadCtx(supabase: ServerClient, site: SiteChoice, siteLabel: string, siteNames: Record<string, string>): Promise<Ctx> {
+async function loadCtx(supabase: ServerClient, site: SiteChoice, siteLabel: string, siteNames: Record<string, string>, locationIds: LedgerScope): Promise<Ctx> {
   const [types, items, warehouses] = await Promise.all([listApdTypes(supabase), listApdItems(supabase), listWarehouses(supabase, true)]);
-  return { supabase, site, siteLabel, types, items, warehouses, siteNames };
+  return { supabase, site, siteLabel, types, items, warehouses, siteNames, locationIds };
 }
 
 /**
@@ -341,9 +360,9 @@ export async function buildApdExport(
   supabase: ServerClient,
   tab: ApdExportTab,
   sp: SearchParams,
-  scope: { site: SiteChoice; siteLabel: string; siteNames: Record<string, string> },
+  scope: { site: SiteChoice; siteLabel: string; siteNames: Record<string, string>; locationIds: LedgerScope },
 ): Promise<ApdExport> {
-  const c = await loadCtx(supabase, scope.site, scope.siteLabel, scope.siteNames);
+  const c = await loadCtx(supabase, scope.site, scope.siteLabel, scope.siteNames, scope.locationIds);
   if (tab === "pengajuan") {
     const r = await requestsExport(c, sp);
     return {
@@ -359,7 +378,7 @@ export async function buildApdExport(
   }
   if (tab === "stok") {
     const r = await stockExport(c, sp);
-    return { title: `Stok APD · ${r.warehouse}`, fileLabel: "Stok_APD", sheets: [{ name: "Stok", columns: STOCK_COLUMNS, rows: r.rows, freezeColumns: 2 }], filters: filterText(r.chips, r.q), count: r.rows.length };
+    return { title: `Stok APD · ${r.warehouse}`, fileLabel: "Stok_APD", sheets: [{ name: "Stok", columns: r.columns, rows: r.rows, freezeColumns: 2 }], filters: filterText(r.chips, r.q), count: r.rows.length };
   }
   if (tab === "mutasi") {
     const r = await movesExport(c, sp);

@@ -80,6 +80,30 @@ export const MOVE_KIND: Record<MoveKind, StatusDef & { hint: string }> = {
 };
 export const MOVE_FILTERS = ["semua", ...MOVE_KINDS] as const;
 
+export type LedgerMove = { id: string; warehouseId: string; itemId: string; kind: string; qty: number; movedOn: string; createdAt: string };
+// Impor Excel mencatat banyak transaksi di waktu yang sama persis: yang menambah stok dihitung lebih dulu.
+const LEDGER_ORDER: Record<string, number> = { opening: 0, in: 1, return: 2, adjust: 3, out: 4 };
+const cmp = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
+/**
+ * Saldo sebelum & sesudah tiap transaksi, per gudang + barang (tanggal transaksi, lalu waktu dicatat). Masukkan SEMUA transaksi
+ * berlaku barang itu (yang dibatalkan jangan ikut): saldo terakhir = stok sekarang.
+ */
+export function runningBalances(moves: LedgerMove[]): Map<string, { before: number; after: number }> {
+  const sorted = [...moves].sort(
+    (a, b) => cmp(a.movedOn, b.movedOn) || cmp(a.createdAt, b.createdAt) || (LEDGER_ORDER[a.kind] ?? 9) - (LEDGER_ORDER[b.kind] ?? 9) || cmp(a.id, b.id),
+  );
+  const stock = new Map<string, number>();
+  const out = new Map<string, { before: number; after: number }>();
+  for (const m of sorted) {
+    const key = `${m.warehouseId}|${m.itemId}`;
+    const before = stock.get(key) ?? 0;
+    const after = before + (m.kind === "out" ? -m.qty : m.qty);
+    stock.set(key, after);
+    out.set(m.id, { before, after });
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------- jatuh tempo (P9)
 export const HOLDING_STATE: Record<string, StatusDef> = {
   expired: { label: "Lewat Jatuh Tempo", color: "red" },
@@ -133,6 +157,27 @@ export const APD_HISTORY_FIELD_LABELS: Record<string, FieldLabel> = {
   size: { label: "Ukuran" },
   note: { label: "Catatan" },
 };
+export const APD_ITEM_FIELD_LABELS: Record<string, FieldLabel> = {
+  code: { label: "Kode" },
+  name: { label: "Nama" },
+  brand: { label: "Merek" },
+  size: { label: "Ukuran" },
+  uom: { label: "Satuan" },
+  min_stock: { label: "Stok minimum", format: "number" },
+  is_active: { label: "Aktif", format: "boolean" },
+};
+export const APD_TYPE_FIELD_LABELS: Record<string, FieldLabel> = {
+  code: { label: "Kode" },
+  name: { label: "Nama" },
+  spec: { label: "Spesifikasi" },
+  interval_days: { label: "Periodik (hari)", format: "number" },
+  interval_label: { label: "Label periodik" },
+  warn_days: { label: "Peringatan (hari)", format: "number" },
+  tracked: { label: "Dilacak", format: "boolean" },
+  size_kind: { label: "Jenis ukuran", format: "status", statuses: Object.fromEntries(SIZE_KINDS.map((k) => [k, { label: SIZE_KIND_LABELS[k] }])) },
+  note: { label: "Keterangan" },
+  is_active: { label: "Aktif", format: "boolean" },
+};
 export const APD_MOVE_FIELD_LABELS: Record<string, FieldLabel> = {
   kind: { label: "Jenis", format: "status", statuses: MOVE_KIND },
   qty: { label: "Jumlah", format: "number" },
@@ -180,6 +225,15 @@ export const moveSchema = z
 export type MoveInput = z.infer<typeof moveSchema>;
 
 const reason = z.string().trim().min(10, "Alasan minimal 10 karakter").max(500);
+
+/** Sesuaikan stok: user mengisi stok FISIK; `seen` = stok sistem yang tampil di form (ditolak bila sudah berubah). */
+export const stockAdjustSchema = z.object({
+  warehouse_id: z.string().uuid("Pilih gudang"),
+  item_id: uuid,
+  physical: z.string().trim().regex(/^\d{1,6}$/, "Isi angka bulat 0 atau lebih").transform(Number).refine((n) => n <= 100000, "Terlalu besar"),
+  seen: z.number().int(),
+  reason: z.string().trim().min(10, "Alasan minimal 10 karakter").max(400),
+});
 
 /** Edit transaksi In / Out (apd_move_update): jenis tetap; penerima hanya untuk OUT/retur yang bukan pengiriman pengajuan. */
 export const moveEditSchema = z

@@ -20,6 +20,7 @@ import {
   REQUEST_FILTER_LABELS,
   REQUEST_SORTS,
   REQUEST_STATUS_FILTERS,
+  runningBalances,
   SIZE_KIND_LABELS,
   SIZE_KINDS,
   SOURCE_LABELS,
@@ -382,6 +383,12 @@ export async function getStockByWarehouse(supabase: ServerClient): Promise<Recor
   return Object.fromEntries((data ?? []).map((r) => [`${r.warehouse_id}|${r.item_id}`, r.stock]));
 }
 
+/** Gudang untuk rincian stok: dalam batas site user, aktif atau nonaktif yang masih menyimpan stok. */
+export function stockWarehouses(all: Warehouse[], stock: Record<string, number>, scope: LedgerScope): Warehouse[] {
+  const held = new Set(Object.entries(stock).filter(([, n]) => n !== 0).map(([k]) => k.split("|")[0]));
+  return all.filter((w) => inLedgerScope(scope, w.locationId) && (w.isActive || held.has(w.id)));
+}
+
 // ---------------------------------------------------------------- mutasi
 /** Filter dasar mutasi (juga dipakai detail pengajuan lewat `ids`). */
 export type MoveFilter = {
@@ -447,9 +454,16 @@ export type MoveRow = {
   source: string;
   voidedAt: string | null;
   voidReason: string | null;
+  voidedBy: string | null;
+  createdAt: string;
+  createdBy: string | null;
+  /** berapa kali dikoreksi lewat Ubah transaksi */
+  corrections: number;
+  /** saldo barang di gudang itu sebelum/sesudah transaksi; null = dibatalkan, tidak diminta, atau gudang di luar batas site user */
+  balance: { before: number; after: number } | null;
 };
 const MOVE_SELECT =
-  "id, kind, moved_on, item_id, qty, ref_no, pic, location_id, warehouse_id, dest_location_id, recipient_name, employee_id, request_line_id, note, source, voided_at, void_reason, created_at, item:apd_items!inner(code, name, uom), warehouse:apd_warehouses!inner(name)";
+  "id, kind, moved_on, item_id, qty, ref_no, pic, location_id, warehouse_id, dest_location_id, recipient_name, employee_id, request_line_id, note, source, voided_at, void_reason, created_at, created_by, item:apd_items!inner(code, name, uom), warehouse:apd_warehouses!inner(name)";
 const MOVE_SORT_COLUMN: Record<(typeof MOVE_SORTS)[number], string> = { tanggal: "moved_on", qty: "qty", jenis: "kind" };
 
 /**
@@ -505,15 +519,59 @@ type MoveDbRow = {
   source: string;
   voided_at: string | null;
   void_reason: string | null;
+  location_id: string | null;
+  created_at: string;
+  created_by: string | null;
   item: unknown;
   warehouse: unknown;
 };
-async function hydrateMoves(supabase: ServerClient, data: MoveDbRow[]): Promise<MoveRow[]> {
+/** Batas site user (`access.locationIds`; null = semua). Gudang di luar batas hanya terbaca sebagian (RLS), jadi saldonya tidak ditampilkan. */
+export type LedgerScope = string[] | null;
+const inLedgerScope = (scope: LedgerScope, locationId: string | null) => !scope || !locationId || scope.includes(locationId);
+
+/** Saldo berjalan semua transaksi berlaku untuk barang-barang ini (dibaca penuh, per 1000 baris). */
+async function getBalances(supabase: ServerClient, itemIds: string[]) {
+  const size = 1000;
+  const load = async (ids: string[]) => {
+    const rows = [];
+    for (let from = 0; ; from += size) {
+      const { data, error } = await supabase
+        .from("apd_stock_moves")
+        .select("id, warehouse_id, item_id, kind, qty, moved_on, created_at")
+        .in("item_id", ids)
+        .is("voided_at", null)
+        .order("id")
+        .range(from, from + size - 1);
+      if (error) throw error;
+      rows.push(...data);
+      if (data.length < size) return { data: rows };
+    }
+  };
+  const all = await inChunks(itemIds, load);
+  return runningBalances(all.map((m) => ({ id: m.id, warehouseId: m.warehouse_id, itemId: m.item_id, kind: m.kind, qty: m.qty, movedOn: m.moved_on, createdAt: m.created_at })));
+}
+
+/** `ledger` diisi = hitung saldo (hanya untuk staf K3; Karyawan cuma melihat transaksinya sendiri sehingga saldonya salah). */
+async function hydrateMoves(supabase: ServerClient, data: MoveDbRow[], ledger?: { scope: LedgerScope }): Promise<MoveRow[]> {
   const lineIds = [...new Set(data.map((m) => m.request_line_id).filter((x): x is string => !!x))];
-  const [lines, names] = await Promise.all([
+  const balanceItems = ledger ? [...new Set(data.filter((m) => !m.voided_at && inLedgerScope(ledger.scope, m.location_id)).map((m) => m.item_id))] : [];
+  const [lines, names, logs, balances] = await Promise.all([
     inChunks(lineIds, (c) => supabase.from("apd_request_lines").select("id, request:apd_requests!inner(id, code)").in("id", c)),
     getLocationNames(supabase),
+    inChunks(
+      data.map((m) => m.id),
+      (c) => supabase.from("apd_stock_moves_logs").select("record_id, action, actor_id").in("record_id", c).in("action", ["correct", "void"]),
+    ),
+    getBalances(supabase, balanceItems),
   ]);
+  const people = await getPeople(supabase, [...data.map((m) => m.created_by), ...logs.map((l) => l.actor_id)]);
+  const nameOf = (id: string | null | undefined) => (id ? (people.get(id)?.name ?? null) : null);
+  const corrections = new Map<string, number>();
+  const voidActor = new Map<string, string | null>();
+  for (const l of logs) {
+    if (l.action === "void") voidActor.set(l.record_id, l.actor_id);
+    else corrections.set(l.record_id, (corrections.get(l.record_id) ?? 0) + 1);
+  }
   const reqOf = new Map(lines.map((l) => [l.id, l.request as { id: string; code: string }]));
   return data.map((m) => {
     const item = m.item as { code: string; name: string; uom: string };
@@ -542,6 +600,11 @@ async function hydrateMoves(supabase: ServerClient, data: MoveDbRow[]): Promise<
       source: m.source,
       voidedAt: m.voided_at,
       voidReason: m.void_reason,
+      voidedBy: m.voided_at ? nameOf(voidActor.get(m.id)) : null,
+      createdAt: m.created_at,
+      createdBy: nameOf(m.created_by),
+      corrections: corrections.get(m.id) ?? 0,
+      balance: ledger && !m.voided_at && inLedgerScope(ledger.scope, m.location_id) ? (balances.get(m.id) ?? null) : null,
     };
   });
 }
@@ -554,8 +617,8 @@ export async function listMoves(supabase: ServerClient, p: MoveFilter, site: Sit
   return hydrateMoves(supabase, (data ?? []) as MoveDbRow[]);
 }
 
-/** Tab In / Out: halaman dari DB (range + count), urut dari whitelist. */
-export async function pageMoves(supabase: ServerClient, p: MoveParams, site: SiteChoice): Promise<Paged<MoveRow>> {
+/** Tab In / Out & Kartu Stok: halaman dari DB (range + count), urut dari whitelist, dengan saldo per transaksi (khusus staf K3). */
+export async function pageMoves(supabase: ServerClient, p: MoveParams, site: SiteChoice, scope: LedgerScope): Promise<Paged<MoveRow>> {
   const build = await movesQuery(supabase, p, site);
   const run = (page: number) => {
     const from = (page - 1) * p.size;
@@ -575,7 +638,7 @@ export async function pageMoves(supabase: ServerClient, p: MoveParams, site: Sit
     res = await run(page);
   }
   if (res.error) throw res.error;
-  return { rows: await hydrateMoves(supabase, (res.data ?? []) as MoveDbRow[]), total: res.count ?? 0, page, size: p.size };
+  return { rows: await hydrateMoves(supabase, (res.data ?? []) as MoveDbRow[], { scope }), total: res.count ?? 0, page, size: p.size };
 }
 
 // ---------------------------------------------------------------- jatuh tempo per karyawan

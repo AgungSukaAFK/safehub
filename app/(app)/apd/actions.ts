@@ -5,9 +5,11 @@ import { revalidatePath } from "next/cache";
 import { fail, invalid, NOT_ALLOWED, ok, type FormState } from "@/lib/action-state";
 import { APD_EXPORT_TABS, buildApdExport, type ApdExportTab } from "@/lib/apd-export";
 import { APD_IMPORT_MAX_BYTES, parseApdPopulation, parseApdWorkbook, type ApdImportSummary, type ApdPopulationSummary } from "@/lib/apd-excel";
-import { issueHistorySchema, itemSchema, moveEditSchema, moveSchema, requestAmendSchema, requestMovesSchema, requestSchema, typeSchema } from "@/lib/apd-rules";
+import { issueHistorySchema, itemSchema, moveEditSchema, moveSchema, requestAmendSchema, requestMovesSchema, requestSchema, stockAdjustSchema, typeSchema } from "@/lib/apd-rules";
+import { getStockByWarehouse, pageMoves, parseMoveParams, type MoveRow } from "@/lib/apd";
 import { actionAccess } from "@/lib/auth";
 import { cctv } from "@/lib/cctv";
+import { todayWib } from "@/lib/format";
 import { k3DbError } from "@/lib/k3-actions";
 import { notificationIds, sendPushForNotifications } from "@/lib/push";
 import { parseSiteParam } from "@/lib/sites";
@@ -19,6 +21,7 @@ const refresh = (requestId?: string) => {
   revalidatePath("/apd");
   revalidatePath("/apd/pengajuan");
   revalidatePath("/apd/saya");
+  revalidatePath("/apd/stok/[id]", "page");
   revalidatePath("/tugas");
   if (requestId) revalidatePath(`/apd/pengajuan/${requestId}`);
 };
@@ -69,6 +72,52 @@ export async function saveMoveAction(values: unknown): Promise<FormState> {
   }
   refresh(requestId);
   return ok(`Transaksi In / Out dicatat. Stok sekarang ${r.stock}.`, { id: r.id, stock: r.stock });
+}
+
+/**
+ * Sesuaikan stok dari stok fisik: selisih dicatat sebagai Penyesuaian (belum pernah ada transaksi di gudang itu = Stok awal), sama
+ * dengan impor Stock opname. Stok sistem dibaca ulang; bila sudah beda dengan yang dilihat user, tidak dicatat.
+ */
+export async function adjustStockAction(values: unknown): Promise<FormState> {
+  if (!(await actionAccess("viewer"))) return NOT_ALLOWED;
+  const parsed = stockAdjustSchema.safeParse(values);
+  if (!parsed.success) return invalid(parsed.error);
+  const v = parsed.data;
+  const supabase = await createClient();
+  const known = (await getStockByWarehouse(supabase))[`${v.warehouse_id}|${v.item_id}`];
+  const system = known ?? 0;
+  if (system !== v.seen) return fail(`Stok sistem baru saja berubah dari ${v.seen} menjadi ${system}. Periksa lagi lalu simpan ulang.`);
+  if (v.physical === system) return fail("Stok fisik sama dengan stok sistem; tidak ada yang perlu disesuaikan.", { physical: ["Sama dengan stok sistem"] });
+  const { data, error } = await supabase.rpc("apd_move_save", {
+    p: {
+      warehouse_id: v.warehouse_id,
+      item_id: v.item_id,
+      kind: known === undefined ? "opening" : "adjust",
+      qty: v.physical - system,
+      moved_on: todayWib(),
+      note: `Stok fisik ${v.physical}, sistem ${system}. ${v.reason}`,
+    },
+  });
+  if (error) return k3DbError(error);
+  refresh();
+  const { stock } = data as { stock: number };
+  // transaksi lain masuk tepat di antara baca & simpan: selisih tetap tercatat, user diberi tahu
+  if (stock !== v.physical) return ok(`Penyesuaian dicatat, tetapi ada transaksi lain di saat yang sama: stok sekarang ${stock}. Cek Kartu Stok.`);
+  return ok(`Stok disesuaikan dari ${system} menjadi ${stock}.`);
+}
+
+/** Transaksi terakhir satu barang untuk modal detail di tab Stok (staf K3; loader sama dengan Kartu Stok). */
+export async function loadStockMovesAction(itemId: string, warehouse: string | null): Promise<{ rows: MoveRow[]; total: number } | { error: string }> {
+  const access = await actionAccess("viewer");
+  const staff = !!access && (access.role === "admin" || access.platformAdmin || access.functions.some((f) => f !== "karyawan"));
+  if (!staff || !isUuid(itemId) || (warehouse !== null && !isUuid(warehouse))) return { error: "Transaksi tidak tersedia." };
+  try {
+    const { rows, total } = await pageMoves(await createClient(), { ...parseMoveParams({}), item: itemId, warehouse, size: 10 }, null, access.locationIds);
+    return { rows, total };
+  } catch (e) {
+    console.error("[apd stok detail]", e);
+    return { error: "Transaksi gagal dimuat. Coba lagi." };
+  }
 }
 
 /** Edit transaksi (apd_move_update): alasan wajib, nilai lama/baru masuk Riwayat; stok gudang lama & baru dicek ulang di DB. */
@@ -419,7 +468,7 @@ export async function countApdExportAction(tab: string): Promise<number> {
   if (!access || !APD_EXPORT_TABS.includes(tab as ApdExportTab) || tab === "lengkap") return 0;
   const { siteId, label, sites } = await parseSiteParam({ site: "semua" }, access);
   try {
-    const out = await buildApdExport(await createClient(), tab as ApdExportTab, {}, { site: siteId, siteLabel: label, siteNames: Object.fromEntries(sites.map((s) => [s.id, s.name])) });
+    const out = await buildApdExport(await createClient(), tab as ApdExportTab, {}, { site: siteId, siteLabel: label, siteNames: Object.fromEntries(sites.map((s) => [s.id, s.name])), locationIds: access.locationIds });
     return out.count;
   } catch {
     return 0;

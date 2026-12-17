@@ -444,6 +444,15 @@ try {
     await visit(page, "/apd?tab=stok&q=KS-01-03", 2500);
     const as = await page.text();
     check("apd: stok per barang (cari KS-01-03 ke loader) + quick action IN/OUT/Ajukan + in/out lain", as.includes("Stok per Barang") && as.includes("KS-01-03") && as.includes("IN Barang") && as.includes("OUT Barang") && as.includes("Ajukan APD") && as.includes("In / Out lain"), as.slice(0, 160));
+    check("apd: tombol Sesuaikan stok per barang", as.includes("Sesuaikan"), as.slice(0, 160));
+    await page.eval(`document.querySelector('td button[aria-haspopup="dialog"]')?.click()`);
+    await new Promise((r) => setTimeout(r, 2500));
+    const am0 = await page.eval(`document.querySelector('[role="dialog"]')?.innerText ?? ""`);
+    check("apd: klik barang di Stok membuka modal detail (stok per gudang + transaksi terakhir)", am0.includes("KS-01-03") && am0.includes("Stok per gudang") && am0.includes("Transaksi terakhir"), am0.slice(0, 160));
+    const cardHref = await page.eval(`document.querySelector('a[href^="/apd/stok/"]')?.getAttribute("href") ?? ""`);
+    await visit(page, cardHref || "/apd/stok/-", 2500);
+    const ac = await page.text();
+    check("apd: Kartu Stok menampilkan saldo + pencatat transaksi", ac.includes("Kartu Stok") && ac.includes("Riwayat Transaksi") && ac.includes("Saldo gudang") && ac.includes("Dicatat oleh"), ac.slice(0, 160));
     await visit(page, "/apd?tab=pengajuan", 2500);
     const ap = await page.text();
     check("apd: tab Pengajuan di monitoring + aksi Lengkapi MR / Kirim", ap.includes("Pengajuan APD") && /Lengkapi MR|Ubah MR/.test(ap) && ap.includes("Kirim"), ap.slice(0, 160));

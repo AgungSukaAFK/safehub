@@ -6,11 +6,12 @@ import { fail, invalid, NOT_ALLOWED, ok, type FormState } from "@/lib/action-sta
 import { APD_EXPORT_TABS, buildApdExport, type ApdExportTab } from "@/lib/apd-export";
 import { APD_IMPORT_MAX_BYTES, parseApdPopulation, parseApdWorkbook, type ApdImportSummary, type ApdPopulationSummary } from "@/lib/apd-excel";
 import { issueHistorySchema, itemSchema, moveEditSchema, moveSchema, requestAmendSchema, requestMovesSchema, requestSchema, stockAdjustSchema, typeSchema } from "@/lib/apd-rules";
+import { WORKBOOK_MODE_LABELS, workbookOptionsSchema, workbookTotals, type ApdWorkbookOptions, type ApdWorkbookResult } from "@/lib/apd-workbook";
 import { getStockByWarehouse, pageMoves, parseMoveParams, type MoveRow } from "@/lib/apd";
 import { actionAccess } from "@/lib/auth";
 import { cctv } from "@/lib/cctv";
 import { todayWib } from "@/lib/format";
-import { k3DbError } from "@/lib/k3-actions";
+import { k3DbError, readPayload } from "@/lib/k3-actions";
 import { notificationIds, sendPushForNotifications } from "@/lib/push";
 import { parseSiteParam } from "@/lib/sites";
 import { createClient } from "@/lib/supabase/server";
@@ -250,7 +251,7 @@ export async function logApdPrintAction(id: string, code: string, mode: "qr" | "
   });
 }
 
-// ---------------------------------------------------------------- impor data lama (workbook Monitoring APD → apd_import_legacy)
+// ---------------------------------------------------------------- impor workbook Monitoring APD (boleh diulang, apd_import_workbook)
 async function readWorkbook(formData: FormData) {
   const file = formData.get("file");
   if (!(file instanceof File) || file.size === 0) throw new Error("Pilih file Excel Monitoring APD (.xlsx).");
@@ -271,38 +272,55 @@ export async function previewApdImportAction(formData: FormData): Promise<ApdImp
   }
 }
 
-/** Langkah 2: baca ulang file yang sama (bukan data dari browser) + pemetaan site → RPC (sekali saja). */
-export async function commitApdImportAction(formData: FormData): Promise<FormState> {
-  if (!(await actionAccess("viewer"))) return NOT_ALLOWED;
-  let sites: Record<string, string>;
-  try {
-    sites = JSON.parse(String(formData.get("sites") ?? "{}"));
-  } catch {
-    return fail("Pemetaan site tidak valid.");
-  }
-  if (typeof sites !== "object" || !Object.values(sites).every((v) => typeof v === "string" && isUuid(v))) return fail("Pilih lokasi untuk setiap site.");
-  const company = String(formData.get("company") ?? "GMI");
-  const warehouse = String(formData.get("warehouse") ?? "");
-  if (!isUuid(warehouse)) return fail("Pilih gudang tujuan stok.");
+export type ApdWorkbookPreview = { status: "ok"; result: ApdWorkbookResult } | { status: "error"; message: string };
+
+/** Baca ulang file di server (bukan data dari browser) + pilihan wizard → RPC apd_import_workbook (40). dryRun = pratinjau, tidak menulis. */
+async function runWorkbook(formData: FormData, dryRun: boolean): Promise<{ name: string; options: ApdWorkbookOptions; result: ApdWorkbookResult } | { error: FormState }> {
+  if (!(await actionAccess("viewer"))) return { error: NOT_ALLOWED };
+  const parsed = workbookOptionsSchema.safeParse(readPayload(formData, "options"));
+  if (!parsed.success) return { error: fail(parsed.error.issues[0]?.message ?? "Pilihan impor tidak valid.") };
+  const o = parsed.data;
+  if (!dryRun && o.mode === "replace" && o.reason.length < 10) return { error: fail("Alasan mengganti data minimal 10 karakter.") };
   let wb: Awaited<ReturnType<typeof readWorkbook>>;
   try {
     wb = await readWorkbook(formData);
   } catch (e) {
-    return fail(e instanceof Error ? e.message : "File tidak bisa dibaca.");
+    return { error: fail(e instanceof Error ? e.message : "File tidak bisa dibaca.") };
   }
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc("apd_import_legacy", { p_company: company, p_sites: sites, p: wb.payload, p_warehouse: warehouse });
-  if (error) return k3DbError(error);
-  const r = data as Record<string, number>;
+  const { data, error } = await supabase.rpc("apd_import_workbook", {
+    p_company: "GMI",
+    p_sites: o.sites,
+    p: wb.payload,
+    p_warehouse: o.warehouse,
+    p_opts: { mode: o.mode, sections: o.sections, delete_scope: o.deleteScope, reason: o.mode === "replace" ? o.reason : "", filename: wb.name, dry_run: dryRun },
+  });
+  if (error) return { error: k3DbError(error) };
+  return { name: wb.name, options: o, result: data as unknown as ApdWorkbookResult };
+}
+
+/** Langkah 2: pratinjau perubahan. Proses yang sama persis dengan impor, lalu dibatalkan di DB. */
+export async function previewApdWorkbookAction(formData: FormData): Promise<ApdWorkbookPreview> {
+  const r = await runWorkbook(formData, true);
+  return "error" in r ? { status: "error", message: r.error.message ?? "Pratinjau gagal." } : { status: "ok", result: r.result };
+}
+
+/** Langkah 3: impor (satu transaksi, boleh diulang). */
+export async function commitApdWorkbookAction(formData: FormData): Promise<FormState> {
+  const r = await runWorkbook(formData, false);
+  if ("error" in r) return r.error;
+  const total = workbookTotals(r.result.counts);
+  const text = `${total.new} baru, ${total.updated} diperbarui, ${total.deleted} dihapus`;
   await cctv({
     category: "config",
     action: "import.commit",
-    summary: `Impor data lama Monitoring APD dari ${wb.name}: ${r.items} barang baru, ${r.opening} stok awal, ${r.in} masuk, ${r.out} keluar, ${r.requests} pengajuan`,
+    summary: `Impor workbook Monitoring APD dari ${r.name} (${WORKBOOK_MODE_LABELS[r.options.mode]}): ${text}`,
     entity: "apd_stock_moves",
-    metadata: { filename: wb.name, ...r },
+    metadata: { filename: r.name, mode: r.options.mode, sections: r.options.sections, delete_scope: r.options.mode === "replace" ? r.options.deleteScope : null, reason: r.options.reason || null, ...r.result.counts },
   });
   refresh();
-  return ok(`Impor selesai: ${r.items} barang baru, ${r.opening} stok awal, ${r.in} masuk, ${r.out} keluar, ${r.requests} pengajuan data lama.`, r);
+  revalidatePath("/apd/impor");
+  return ok(`Impor selesai: ${text}.`);
 }
 
 // ---------------------------------------------------------------- karyawan dari sheet Populasi Manpower (boleh diulang)

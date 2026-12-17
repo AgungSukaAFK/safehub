@@ -2699,6 +2699,9 @@ isOneToOne: false
 "apd_import_population":
 { Args: { "p": Json,"p_company": string,"p_sites": Json }; Returns: Json
                            },
+"apd_import_workbook":
+{ Args: { "p": Json,"p_company": string,"p_opts": Json,"p_sites": Json,"p_warehouse": string }; Returns: Json
+                           },
 "apd_item_save":
 { Args: { "p": Json,"p_id": string }; Returns: Json
                            },

@@ -475,18 +475,16 @@ try {
     await visit(page, "/master?jenis=gudang-apd", 2500);
     check("master: Gudang APD (terpisah dari site) tampil", (await page.text()).includes("Gudang HO"));
     await loginPage(page, BASE, USER("scm"));
-    // impor data lama: unggah workbook asli → ringkasan + pemetaan site (tanpa menekan Impor: sekali saja per DB)
-    const apdXlsx = path.resolve("Monitoring APD/Monitoring APD GMI 2026.xlsx");
-    if (fs.existsSync(apdXlsx)) {
-      await visit(page, "/apd/impor", 2500);
-      if ((await page.text()).includes("1. Pilih file")) {
-        const { root } = await page.send("DOM.getDocument", { depth: -1, pierce: true });
-        const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"]' });
-        await page.send("DOM.setFileInputFiles", { nodeId, files: [apdXlsx] });
-        const shown = await page.waitText("2. Ringkasan isi file", 15000);
-        const it = await page.text();
-        check("apd impor: workbook terbaca (98 pengiriman, 42 pengajuan, 12 site untuk dipetakan)", shown && it.includes("98 baris") && it.includes("42 dari 60 baris MR") && it.includes("Petakan site ke lokasi") && it.includes("Gudang tujuan stok"), it.slice(0, 200));
-      } else check("apd impor: halaman impor tersedia (atau sudah diimpor)", (await page.text()).includes("Sudah diimpor"));
+    // impor workbook: unggah file asli (root repo, di-gitignore) → pilihan cara impor + pemetaan site (tanpa menekan Impor)
+    const apdXlsx = fs.readdirSync(".").filter((f) => /^Monitoring APD GMI 2026.*\.xlsx$/.test(f)).map((f) => path.resolve(f))[0];
+    if (apdXlsx) {
+      await visit(page, "/apd/impor?tab=pindahan", 2500);
+      const { root } = await page.send("DOM.getDocument", { depth: -1, pierce: true });
+      const { nodeId } = await page.send("DOM.querySelector", { nodeId: root.nodeId, selector: 'input[type="file"]' });
+      await page.send("DOM.setFileInputFiles", { nodeId, files: [apdXlsx] });
+      const shown = await page.waitText("2. Data dan cara impor", 15000);
+      const it = await page.text();
+      check("apd impor: workbook terbaca, cara impor & pemetaan site tampil", shown && it.includes("Tambah & perbarui") && it.includes("Hapus data lama, lalu impor") && it.includes("Gudang tujuan stok") && it.includes("Periksa Perubahan"), it.slice(0, 200));
     }
     await loginPage(page, BASE, USER("karyawan"));
     await visit(page, "/apd", 2500);

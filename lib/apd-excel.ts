@@ -1,9 +1,10 @@
-// Pembaca workbook "Monitoring APD GMI 2026.xlsx" (HANYA server). Hasil = payload RPC apd_import_legacy (spesifikasi fase 6, U4/P10).
+// Pembaca workbook "Monitoring APD GMI 2026.xlsx" (HANYA server). Hasil = payload RPC apd_import_workbook (40; boleh diulang, spesifikasi fase 6 P10/P27+).
 // Memuat: master barang, stok awal (SO sheet Update Stock), IN, OUT, MTR MR → pengajuan data lama. TIDAK memuat Populasi Manpower (U2).
 // Aturan pembersihan P10: nama di-trim, "A dan B" (qty genap) dipecah, "Dwi Catur" → "Dwi Catur Guntoro", site huruf besar,
 // OUT tanpa tanggal = tanggal baris sebelumnya, IN tanpa tanggal = tanggal OUT pertama barang itu; keduanya diberi catatan.
 import "server-only";
 import ExcelJS from "exceljs";
+import { todayWib } from "@/lib/format";
 
 export const APD_IMPORT_MAX_BYTES = 1.5 * 1024 * 1024; // < serverActions.bodySizeLimit (2 MB)
 export const APD_OPENING_DATE = "2026-10-01"; // P10: tanggal SO tidak tercatat di Excel
@@ -11,10 +12,11 @@ const NO_DATE_NOTE = "tanggal tidak tercatat di Excel";
 
 export type ApdImportPayload = {
   opening_date: string;
-  items: { code: string; name: string; type: string; brand: string | null; size: string | null; uom: string }[];
-  opening: { code: string; qty: number }[];
-  ins: { code: string; qty: number; date: string; ref: string | null; pic: string | null; note: string | null }[];
-  outs: { code: string; qty: number; date: string; bast: string | null; pic: string | null; site: string; name: string; note: string | null }[];
+  // n = nomor baris Excel (ditampilkan di pratinjau)
+  items: { n: number; code: string; name: string; type: string; brand: string | null; size: string | null; uom: string }[];
+  opening: { n: number; code: string; qty: number }[];
+  ins: { n: number; code: string; qty: number; date: string; ref: string | null; pic: string | null; note: string | null }[];
+  outs: { n: number; code: string; qty: number; date: string; bast: string | null; pic: string | null; site: string; name: string; note: string | null }[];
   requests: { site: string; name: string; mr: string | null; date: string | null; rows: number[]; lines: { code: string; qty: number; supplied: number; note: string | null }[] }[];
 };
 export type ApdImportSummary = { items: number; opening: number; openingUnits: number; ins: number; inUnits: number; outs: number; outUnits: number; requests: number; mrRows: number; sites: string[]; notes: string[] };
@@ -44,7 +46,19 @@ const num = (c: Cell): number | null => {
 };
 const day = (c: Cell): string | null => {
   const v = val(c);
-  return v instanceof Date ? v.toISOString().slice(0, 10) : null; // tanggal Excel = UTC tengah malam
+  return v instanceof Date && !Number.isNaN(v.getTime()) ? v.toISOString().slice(0, 10) : textDate(v); // tanggal Excel = UTC tengah malam
+};
+/** Tanggal transaksi: kosong = null; teks yang bukan tanggal atau tanggal masa depan = error (salah ketik di Excel). */
+const moveDay = (c: Cell, where: string): string | null => {
+  const d = day(c);
+  if (!d && str(c)) throw new Error(`${where}: "${str(c)}" bukan tanggal.`);
+  if (d && d > todayWib()) throw new Error(`${where}: tanggal ${d} di masa depan.`);
+  return d;
+};
+const moveQty = (c: Cell, where: string, max = 100000): number => {
+  const n = num(c);
+  if (n == null || !Number.isInteger(n) || n < 1 || n > max) throw new Error(`${where}: jumlah "${str(c) ?? ""}" harus bilangan bulat 1 sampai ${max}.`);
+  return n;
 };
 
 const NAME_FIX: Record<string, string> = { "dwi catur": "Dwi Catur Guntoro" };
@@ -95,12 +109,16 @@ export async function parseApdWorkbook(buffer: ArrayBuffer): Promise<{ payload: 
   const notes: string[] = [];
 
   const items: ApdImportPayload["items"] = [];
-  for (const { row } of rows(sheet("Master Barang APD"), 3)) {
-    const code = str(row.getCell(2));
+  for (const { n, row } of rows(sheet("Master Barang APD"), 3)) {
+    const code = str(row.getCell(2))?.toUpperCase();
     if (!code) continue;
+    if (items.some((i) => i.code === code)) {
+      notes.push(`Master Barang APD baris ${n}: kode ${code} muncul dua kali, baris kedua dilewati.`);
+      continue;
+    }
     const name = str(row.getCell(3)) ?? code;
     const type = typeOf(code);
-    items.push({ code, name, brand: str(row.getCell(4)), type, size: sizeOf(name), uom: uomOf(type) });
+    items.push({ n, code, name, brand: str(row.getCell(4)), type, size: sizeOf(name), uom: uomOf(type) });
   }
   const codes = new Set(items.map((i) => i.code));
   const need = (code: string, where: string) => {
@@ -108,22 +126,24 @@ export async function parseApdWorkbook(buffer: ArrayBuffer): Promise<{ payload: 
   };
 
   const opening: ApdImportPayload["opening"] = [];
-  for (const { row } of rows(sheet("Update Stock"), 3)) {
-    const code = str(row.getCell(3));
-    const so = num(row.getCell(6));
-    if (code && so && so > 0) {
+  for (const { n, row } of rows(sheet("Update Stock"), 3)) {
+    const code = str(row.getCell(3))?.toUpperCase();
+    if (code && num(row.getCell(9))) notes.push(`Update Stock baris ${n} (${code}): kolom RETUR tidak diimpor; catat retur di In / Out.`);
+    if (code && opening.some((o) => o.code === code)) throw new Error(`Update Stock baris ${n}: kode ${code} muncul dua kali.`);
+    if (code && num(row.getCell(6))) {
+      const so = moveQty(row.getCell(6), `Update Stock baris ${n}`);
       need(code, "Update Stock");
-      opening.push({ code, qty: so });
+      opening.push({ n, code, qty: so });
     }
   }
 
   const outs: ApdImportPayload["outs"] = [];
   let prev: string | null = null;
   for (const { n, row } of rows(sheet("OUT"), 3)) {
-    const code = str(row.getCell(4));
+    const code = str(row.getCell(4))?.toUpperCase();
     if (!code) continue;
     need(code, `OUT baris ${n}`);
-    let date = day(row.getCell(2));
+    let date = moveDay(row.getCell(2), `OUT baris ${n}`);
     const ns = [str(row.getCell(11))];
     if (!date) {
       if (!prev) throw new Error(`OUT baris ${n}: tanggal kosong dan tidak ada baris sebelumnya.`);
@@ -132,12 +152,12 @@ export async function parseApdWorkbook(buffer: ArrayBuffer): Promise<{ payload: 
       notes.push(`OUT baris ${n}: tanggal kosong, diisi ${date}.`);
     }
     prev = date;
-    const qty = num(row.getCell(6)) ?? 0;
+    const qty = moveQty(row.getCell(6), `OUT baris ${n}`);
     const site = siteKey(str(row.getCell(9)));
     if (!site) throw new Error(`OUT baris ${n}: site kosong.`);
     const raw = str(row.getCell(10)) ?? "Tanpa nama";
     const names = raw.split(/\s+dan\s+/i).map(cleanName);
-    const base = { date, bast: str(row.getCell(3)), code, pic: str(row.getCell(8)), site };
+    const base = { n, date, bast: str(row.getCell(3)), code, pic: str(row.getCell(8)), site };
     if (names.length > 1 && qty % names.length === 0) {
       notes.push(`OUT baris ${n}: "${raw}" dipecah per orang.`);
       for (const nm of names) outs.push({ ...base, qty: qty / names.length, name: nm, note: [...ns, `dipecah dari "${raw}"`].filter(Boolean).join("; ") });
@@ -149,10 +169,10 @@ export async function parseApdWorkbook(buffer: ArrayBuffer): Promise<{ payload: 
   const ins: ApdImportPayload["ins"] = [];
   prev = null;
   for (const { n, row } of rows(sheet("IN"), 3)) {
-    const code = str(row.getCell(4));
+    const code = str(row.getCell(4))?.toUpperCase();
     if (!code) continue;
     need(code, `IN baris ${n}`);
-    let date = day(row.getCell(2));
+    let date = moveDay(row.getCell(2), `IN baris ${n}`);
     const ns = [str(row.getCell(9))];
     if (!date) {
       date = outs.filter((o) => o.code === code).map((o) => o.date).sort()[0] ?? prev;
@@ -161,13 +181,13 @@ export async function parseApdWorkbook(buffer: ArrayBuffer): Promise<{ payload: 
       notes.push(`IN baris ${n} (${code}): tanggal kosong, diisi ${date}.`);
     }
     prev = date;
-    ins.push({ date, ref: str(row.getCell(3)), code, qty: num(row.getCell(6)) ?? 0, pic: str(row.getCell(8)), note: ns.filter(Boolean).join("; ") || null });
+    ins.push({ n, date, ref: str(row.getCell(3)), code, qty: moveQty(row.getCell(6), `IN baris ${n}`), pic: str(row.getCell(8)), note: ns.filter(Boolean).join("; ") || null });
   }
 
   const groups = new Map<string, ApdImportPayload["requests"][number]>();
   let mrRows = 0;
   for (const { n, row } of rows(sheet("MTR MR"), 5)) {
-    const code = str(row.getCell(4));
+    const code = str(row.getCell(4))?.toUpperCase();
     if (!code) continue;
     need(code, `MTR MR baris ${n}`);
     mrRows++;
@@ -178,8 +198,8 @@ export async function parseApdWorkbook(buffer: ArrayBuffer): Promise<{ payload: 
     const key = `${site}|${name.toLowerCase()}|${mr ?? ""}`;
     if (!groups.has(key)) groups.set(key, { site, name, mr, date: day(row.getCell(2)), lines: [], rows: [] });
     const g = groups.get(key)!;
-    const qty = num(row.getCell(6)) ?? 0;
-    const sup = Math.min(num(row.getCell(12)) ?? 0, qty);
+    const qty = moveQty(row.getCell(6), `MTR MR baris ${n}`, 500);
+    const sup = Math.min(Math.max(Math.trunc(num(row.getCell(12)) ?? 0), 0), qty);
     const same = g.lines.find((l) => l.code === code);
     if (same) {
       same.qty += qty;
@@ -288,7 +308,7 @@ export async function parseApdPopulation(buffer: ArrayBuffer): Promise<{ payload
       const size = col.size ? str(row.getCell(col.size)) : null;
       if (size && !sizes[col.type]) sizes[col.type] = tidyCase(size);
       const sv = val(row.getCell(col.supply));
-      const date = sv instanceof Date ? sv.toISOString().slice(0, 10) : textDate(sv);
+      const date = day(row.getCell(col.supply));
       if (date) {
         issues.push({ type: col.type, date, qty: col.qty ? qtyOf(row.getCell(col.qty)) : null, size: size ? tidyCase(size) : null });
       } else if (sv != null && String(sv).trim() !== "") {

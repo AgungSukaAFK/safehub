@@ -492,6 +492,13 @@ Sumber: folder `Monitoring APD/` (Excel + Form Berita Acara + Form Request). Spe
   luar `access.locationIds` = "-" karena RLS hanya membuka sebagian transaksinya). Jejak (pencatat, waktu, jumlah koreksi, pembatal) = `MoveTrace` +
   `MoveHistoryButton` (`move-history.tsx`), dipakai di In / Out, Kartu Stok, detail pengajuan, APD per karyawan; ekspor In / Out memuat kolom yang sama. Riwayat
   barang & jenis APD = `LOG_ENTITIES` `apd_items`/`apd_types`.
+- **Impor workbook berulang (2026-12-17)** (`db/app/40_apd_impor_workbook.sql`, uji `db/tests/28_apd_impor_workbook.sql`, P27-P30): tab "File Monitoring APD"
+  (`/apd/impor?tab=pindahan`) memakai RPC `apd_import_workbook(p_company, p_sites, p, p_warehouse, p_opts)`; `apd_import_legacy` tidak dipakai app lagi. Pilih sheet
+  (items/opening/in/out/requests) + cara (`upsert/insert/update/replace`), lalu pratinjau = RPC yang SAMA dengan `dry_run` (sub-transaksi dibatalkan), jadi tidak ada rumus
+  pratinjau terpisah. Pencocokan baris tanpa ID = 8 pass di RPC (`apd_stock_moves.import_key` = identitas saat terakhir diimpor). `replace` hanya menghapus hasil impor;
+  `delete_scope = 'all'` (admin) juga transaksi app di gudang itu, TIDAK PERNAH pengajuan buatan app; baris terhapus disalin ke `_logs`. Label, zod, bentuk hasil =
+  `lib/apd-workbook.ts`. Riwayat = `import_jobs` target `apd_workbook`. **DB dipasang SEBELUM deploy app**. Serah-terima `db/out/supabase/apd-impor-workbook-20261217/`
+  (BELUM dipasang). `types/database.ts` untuk 40 diedit manual (`import_key` belum ada di tipe Row).
 - **Belum**: blok Beranda APD, harga barang, tugas "kirim APD" di Tugas Saya (sementara lewat filter Belum Terpenuhi), `types/database.ts` untuk 30 diedit
   manual (cocok dengan produksi; jalankan ulang `npm run db:types` setelah 30 terpasang di Supabase lokal). Types dari produksi
   (`lourdes-db/scripts/gen-types.sh safehub`) belum bisa dipakai: 13 error di bagian platform, mis. `public.my_apps()` produksi mengembalikan
